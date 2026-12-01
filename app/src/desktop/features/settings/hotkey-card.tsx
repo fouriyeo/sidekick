@@ -5,6 +5,7 @@ import {
   type HotkeyBareKey,
   type HotkeyBinding,
   type HotkeyConfig,
+  type HotkeyStatus,
   hotkeyTestArm,
   hotkeyTestDisarm,
   openAccessibilitySettings,
@@ -52,6 +53,42 @@ const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "F
 /** 「测试键位」的本地状态；只是检测全局监听，不会触发手机录音。 */
 type TestState = "idle" | "waiting" | "detected" | "timeout";
 const TEST_TIMEOUT_MS = 10_000;
+
+/**
+ * 「全局监听」这一行的结论。
+ *
+ * `listening` 是 App 启动时注册全局键盘监听的结果（`hotkey_status.listening`），
+ * 不是实时心跳：注册失败时按键会被系统全线吞掉，界面上必须看得见，
+ * 否则用户只能遇到「按了没反应」却毫无线索。
+ */
+function listenerSummary(status: HotkeyStatus): {
+  tone: "green" | "orange" | "gray";
+  meta: string;
+  detail: string;
+} {
+  if (status.platform !== "macos") {
+    return { tone: "gray", meta: "仅 macOS", detail: "快捷键只在 macOS 桌面端可用" };
+  }
+  if (status.listening) {
+    return {
+      tone: "green",
+      meta: "已就绪",
+      detail: "任意应用里都能收到按键（启动时注册成功）",
+    };
+  }
+  if (!status.trusted) {
+    return {
+      tone: "orange",
+      meta: "未就绪",
+      detail: "缺少「辅助功能」授权，见下方「去开启」",
+    };
+  }
+  return {
+    tone: "orange",
+    meta: "未就绪",
+    detail: "启动时没注册成功；重启 Sidekick 后再试",
+  };
+}
 
 /**
  * 语音页 › 键盘快捷键。
@@ -193,6 +230,7 @@ export function HotkeyCard() {
 
   const unsupported = status !== null && status.platform !== "macos";
   const enabled = status?.enabled ?? false;
+  const listener = status ? listenerSummary(status) : null;
 
   async function requestPermission() {
     if (requesting) return;
@@ -223,6 +261,15 @@ export function HotkeyCard() {
             />
           }
         />
+        {listener && (
+          <ListRow
+            icon={<Radio aria-hidden="true" className="size-[16px]" strokeWidth={2.2} />}
+            iconTone={listener.tone}
+            title="全局监听"
+            meta={listener.meta}
+            detail={listener.detail}
+          />
+        )}
         <ListRow
           icon={<KeyRound aria-hidden="true" className="size-[16px]" strokeWidth={2.2} />}
           iconTone="blue"
