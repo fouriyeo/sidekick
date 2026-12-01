@@ -152,3 +152,9 @@
 - 复现：手机断开后按右 Command，`[hotkey]` 有事件、桌面完全无提示；根因是 `mic_hud::show` 在迁移到原生 NSPanel 后被留成 no-op，`mic_remote` 的 no_phone/ack_timeout/start_timeout/手机拒绝/识别失败分支都只调它。
 - 修复：`mic_hud` 改为语义层（state/reason → 标题 + 下一步），`mic_panel` 保持 300×40 单行胶囊（原因作为标题后的短句，放不下省略），失败态 4.5 秒；`on_trigger` 在 Connecting/Processing 不再静默；stop/cancel 立即显示「正在结束/取消」。
 - 诊断：`hotkey_test_arm/disarm` + `hotkey-tested` 事件，测试键位 10 秒内只检测不录音；状态 hint 加 macOS「安全输入」提醒。前端 970 tests、Rust 261 tests 通过；真机/真窗口待回归。
+
+## 2026-12-01 · macOS 27 改了 `lsappinfo` 输出：快捷键只复制不粘贴（D149）
+
+- 复现：用户反馈「电脑端快捷键输入不会自动进输入框」，桌面胶囊稳定显示「已复制；焦点已变」。用安装版二进制在终端启动抓 stderr：`[mic] insert outcome=copied reason=target_mismatch same_app=false secure=false trusted=true`——信任有、不是密码框，就是「以为焦点变了」。
+- 根因：`front_app()` 只认 `"CFBundleIdentifier"` / `"LSDisplayName"` 两个 marker，macOS 27.2.1（26B131）改成首行 `"X" ASN:…` + `bundleID="…"`，两字段全空 → `same_as()` 恒 false → 每次都跳过合成 ⌘V。与权限、打包无关（TCC 日志对 `/Applications/Sidekick.app` 返回 `authValue=2`）。
+- 修复：`parse_front_app()` 同时认新旧两套格式；`lsappinfo_front_info()` 拆出原始输出以便单测；新增真机探针单测。`cargo test --lib` 269 passed（`desktop_mic` 7 项）。

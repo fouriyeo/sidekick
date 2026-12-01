@@ -203,3 +203,9 @@ owner: engineering
 - **`Connecting`/`Processing` 不能静默忽略按键**：为了避免抖动建第二个会话可以不下发命令，但必须显示「正在连接/识别中」；否则用户看到的就是「时灵时不灵」。
 - **测试键位必须只检测、不录音**：测试模式用截止时间（不是裸 bool）抑制下一次 Trigger，并只发 `hotkey-tested`；否则前端崩溃/关闭后测试标记会吞掉真实快捷键，或者用户点「测试」却意外开麦。测试提示不要写「录音测试」。
 - **安全输入会吞全局按键**：macOS 密码框/部分密码管理器开启 Secure Input 时，NSEvent 全局 monitor 收不到事件；设置卡必须显示该提示。只能用「测试键位」区分「电脑没收到」与「手机没响应」，不能靠猜。
+
+## 17. 前台应用识别与「焦点已变」（2026-12-01）
+
+- **`lsappinfo` 输出格式会随 macOS 版本变**：症状是每次按快捷键都提示「已复制；焦点已变」（`reason=target_mismatch`），剪贴板有文本、输入框永远空白，而辅助功能是勾着的。原因：`front_app()` 用 `extract_quoted("\"CFBundleIdentifier\"=\"")` / `extract_quoted("\"LSDisplayName\"=\"")` 解析 `lsappinfo info -only bundleid,name`，macOS 27.2.1（26B131）已改成首行 `"X" ASN:0x0-…: (in front)` + 缩进 `bundleID="com.x"`、`bundle path=[ NULL ]`，两个 marker 全落空 → 前后两次 `FrontApp` 都是 `{None,None}` → `same_as()` 恒 false。正确做法：两套格式都认（`parse_front_app`），并留一个跑真实 `lsappinfo` 的单测当探针（`parses_real_lsappinfo_output`）；**排查时先看 `[mic] insert outcome=… same_app=… trusted=…` 那一行**——`trusted=true` 就说明不是 TCC，别再让人去重勾辅助功能。
+- **同一个「不自动粘贴」有三种完全不同的原因**：`trusted=false` → TCC/CDHash（见 §5 自动粘贴 TCC）；`secure=true` → 系统开了安全输入；`same_app=false` → 前台应用识别/焦点问题（本节）。三者都长成「文本在剪贴板里、没进输入框」，只看现象会误判，必须读日志那一行。
+- **别用 `lsappinfo front` 的返回串直接比对**：它只给 ASN（`ASN:0x0-0x88d88d:`），两个 ASN 一定不同，必须先解析成 bundle id / 显示名再比；跨格式的同一个 App（旧版解析 vs 新版解析）要判等，否则升级系统后「同一窗口」也会判成「焦点变了」。

@@ -802,3 +802,11 @@
 - 边界：不改 NSEvent 监听与键位判定；不把测试键位当作录音测试（测试期间抑制 Trigger，避免误开麦）；不做快捷键冲突矩阵的自动检测；安全输入只能提示，不能绕过系统。
 - 代价：短状态也会闪一下；`mic_hud`/`mic_panel` 的职责要分清（文案只写在 `mic_hud`，渲染只在 `mic_panel`）。视觉继续用 D133 的 **300×40 单行胶囊**，失败原因作为标题后的短句，放不下由 CSS 省略——不再为了第二行把条子撑大（2026-11-15 按用户反馈修正）。
 - 证据：`mic_hud::tests` 6 项（no_phone/ack_timeout/start_timeout/connecting/secure_input/未知原因）通过；`pnpm typecheck` / `lint` / `test`（115 files / 970 tests）通过；多手机、未连接、识别失败等分支待真机/真窗口回归。
+
+## D149 · 前台应用解析兼容 macOS 27 的 `lsappinfo` 新输出（2026-12-01）｜生效
+
+- 决策：`desktop_mic::front_app()` 拆成「取原始输出 `lsappinfo_front_info()`」+「解析 `parse_front_app()`」，解析同时认两套格式——旧版 `"CFBundleIdentifier"="com.x"` / `"LSDisplayName"="X"`，新版（macOS 27.2.1 / 26B131 实测）首行 `"X" ASN:0x0-…: (in front)` + 缩进 `bundleID="com.x"`。另加一个跑**真实** `lsappinfo` 的单测当探针，Apple 再改格式立刻红。
+- 原因：macOS 27 改了 `lsappinfo info -only bundleid,name` 的输出，两个旧 marker 一个都匹配不到，`FrontApp` 前后都是 `{bundle_id: None, name: None}`，`same_as()` 恒为 false → 每次插入都判成 `target_mismatch`：只写剪贴板、永不合成 ⌘V。用户看到的就是「快捷键不会自动输入到输入框」，桌面胶囊「已复制；焦点已变」。实测日志 `outcome=copied reason=target_mismatch same_app=false secure=false trusted=true`，TCC 日志同时返回 `authValue=2`（辅助功能已授权），排除权限与打包问题。
+- 边界：不改 `same_as` 语义——识别不出身份时仍按「不同 App」处理，宁可只复制也不往错误窗口粘贴；不引入 Accessibility API 读窗口，保持 `lsappinfo` 文本解析，少一个授权依赖。
+- 代价：仍依赖 `lsappinfo` 的文本格式（没有稳定 API 承诺），靠真机探针单测兜底；每次插入多两次 `lsappinfo` 进程（沿用原实现）。
+- 证据：`cargo test --lib` 269 passed，其中 `desktop_mic` 7 项（旧格式 / 新格式 / 跨格式判等 / bundle id 优先 / 空输出 / 真机探针）；修复前的真实会话日志为 `target_mismatch`。

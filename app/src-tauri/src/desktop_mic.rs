@@ -56,6 +56,14 @@ unsafe extern "C" {
 }
 
 pub fn front_app() -> Option<FrontApp> {
+    parse_front_app(&lsappinfo_front_info()?)
+}
+
+/// 原始输出：`lsappinfo front` 取前台 ASN，再问它的 bundleid/name。
+///
+/// 拆出来是为了能在单测里喂**真实**输出（`parses_real_lsappinfo_output`），
+/// macOS 再改格式时能立刻发现。
+fn lsappinfo_front_info() -> Option<String> {
     let asn = Command::new("lsappinfo").arg("front").output().ok()?;
     let asn = String::from_utf8_lossy(&asn.stdout).trim().to_string();
     if asn.is_empty() {
@@ -66,17 +74,39 @@ pub fn front_app() -> Option<FrontApp> {
         .args(["info", "-only", "bundleid,name", &asn])
         .output()
         .ok()?;
-    let text = String::from_utf8_lossy(&info.stdout);
+    Some(String::from_utf8_lossy(&info.stdout).to_string())
+}
 
-    Some(FrontApp {
-        bundle_id: extract_quoted(&text, "\"CFBundleIdentifier\"=\""),
-        name: extract_quoted(&text, "\"LSDisplayName\"=\""),
-    })
+/// 解析 `lsappinfo info -only bundleid,name` 的输出。
+///
+/// macOS 27（26B131 实测）改了输出格式，同一个 App 有两种写法：
+/// - 旧：`    "CFBundleIdentifier"="com.x"` + `    "LSDisplayName"="X"`
+/// - 新：首行 `"X" ASN:0x0-…: (in front)` + 缩进 `    bundleID="com.x"`
+///
+/// 两套都要认。只认旧格式时两个字段全是 `None`，`FrontApp::same_as` 恒为 false，
+/// 表现成「每次都提示已复制；焦点已变、从不合成 ⌘V」，跟权限无关。
+fn parse_front_app(text: &str) -> Option<FrontApp> {
+    let bundle_id = extract_quoted(text, "\"CFBundleIdentifier\"=\"")
+        .or_else(|| extract_quoted(text, "bundleID=\""));
+    let name = extract_quoted(text, "\"LSDisplayName\"=\"").or_else(|| first_display_name(text));
+    if bundle_id.is_none() && name.is_none() {
+        return None;
+    }
+    Some(FrontApp { bundle_id, name })
 }
 
 fn extract_quoted(text: &str, marker: &str) -> Option<String> {
     let start = text.find(marker)? + marker.len();
     let rest = &text[start..];
+    let end = rest.find('"')?;
+    Some(rest[..end].to_string())
+}
+
+/// 新版首行：`"Google Chrome" ASN:0x0-0x123: (in front)` —— 取第一个引号串。
+fn first_display_name(text: &str) -> Option<String> {
+    let line = text.lines().next()?;
+    let start = line.find('"')? + 1;
+    let rest = &line[start..];
     let end = rest.find('"')?;
     Some(rest[..end].to_string())
 }
@@ -240,4 +270,94 @@ pub fn accessibility_reveal_app() -> Result<(), String> {
         .status()
         .map_err(|error| format!("打开 Finder 失败: {error}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// macOS ≤26 的 `lsappinfo info -only bundleid,name` 输出。
+    const LEGACY: &str = "\"Google Chrome\" ASN:0x0-0x123123: (in front) \n    \"CFBundleIdentifier\"=\"com.google.Chrome\"\n    \"LSDisplayName\"=\"Google Chrome\"\n";
+
+    /// macOS 27.2.1（26B131）实测输出，字段名与排版都变了。
+    const CURRENT: &str = "\"DeepSeek Harness\" ASN:0x0-0x88d88d: (in front) \n    bundleID=\"com.deepseek.dsh\"\n    bundle path=[ NULL ] \n    executable path=[ NULL ] \n !cgsConnection !signalled type=[ NULL ]  flavor=[ NULL ]  Version=[ NULL ]  Arch=!!none\n";
+
+    #[test]
+    fn parses_legacy_lsappinfo_output() {
+        let app = parse_front_app(LEGACY).expect("旧格式要能解析");
+        assert_eq!(app.bundle_id.as_deref(), Some("com.google.Chrome"));
+        assert_eq!(app.name.as_deref(), Some("Google Chrome"));
+    }
+
+    #[test]
+    fn parses_macos27_lsappinfo_output() {
+        let app = parse_front_app(CURRENT).expect("macOS 27 格式要能解析");
+        assert_eq!(app.bundle_id.as_deref(), Some("com.deepseek.dsh"));
+        assert_eq!(app.name.as_deref(), Some("DeepSeek Harness"));
+    }
+
+    /// 同一个 App 在新旧两种输出格式下解析出来的 `FrontApp` 必须判等，
+    /// 否则「按下快捷键」和「插入」跨越格式差异时会误判成「焦点已变」。
+    #[test]
+    fn same_app_across_output_formats() {
+        // 同一个 Chrome，两种格式。
+        let legacy = parse_front_app(LEGACY).expect("旧格式");
+        let current = parse_front_app(
+            "\"Google Chrome\" ASN:0x0-0x123123: (in front) \n    bundleID=\"com.google.Chrome\"\n    bundle path=[ NULL ] \n",
+        )
+        .expect("新格式");
+        assert!(legacy.same_as(&current));
+        assert!(current.same_as(&legacy));
+
+        // 不同 App 不能因为格式相同就判等。
+        let other = parse_front_app(CURRENT).expect("新格式");
+        assert!(!legacy.same_as(&other));
+        assert!(!other.same_as(&legacy));
+    }
+
+    #[test]
+    fn different_apps_are_not_same() {
+        let chrome = parse_front_app(LEGACY).expect("旧格式");
+        let other = FrontApp {
+            bundle_id: Some("com.apple.TextEdit".to_string()),
+            name: Some("TextEdit".to_string()),
+        };
+        assert!(!chrome.same_as(&other));
+        assert!(!other.same_as(&chrome));
+    }
+
+    /// 同 bundle id 但显示名不同（本地化/改了名）仍算同一个 App。
+    #[test]
+    fn bundle_id_wins_over_display_name() {
+        let left = FrontApp {
+            bundle_id: Some("com.google.Chrome".to_string()),
+            name: Some("Chrome".to_string()),
+        };
+        let right = FrontApp {
+            bundle_id: Some("com.google.Chrome".to_string()),
+            name: Some("谷歌浏览器".to_string()),
+        };
+        assert!(left.same_as(&right));
+    }
+
+    #[test]
+    fn empty_output_is_none_instead_of_empty_app() {
+        assert!(parse_front_app("").is_none());
+        assert!(parse_front_app("\n  \n").is_none());
+    }
+
+    /// 真机探针：跑一次真正的 `lsappinfo`，保证解析器跟当前系统对得上。
+    /// 没有图形会话（CI/无头）时 `lsappinfo front` 为空，直接跳过。
+    #[test]
+    fn parses_real_lsappinfo_output() {
+        let Some(text) = lsappinfo_front_info() else {
+            return;
+        };
+        let app = parse_front_app(&text)
+            .unwrap_or_else(|| panic!("真实 lsappinfo 输出解析不出任何字段: {text:?}"));
+        assert!(
+            app.name.is_some() || app.bundle_id.is_some(),
+            "解析结果两个字段都空: {text:?}"
+        );
+    }
 }
