@@ -171,3 +171,9 @@
 - 改动：新增 `app/src/mobile/features/settings/`：`settings-nav.ts`（层级表）、`settings-ui.tsx`（卡片行、开关行、分段控件、页壳）、`first-use-steps.ts`（首用清单口径，纯函数 + hook）、`settings-page.tsx`（分发 + 返回栈）、`pages/` 下 9 个页面；删除 `more-page.tsx` 与其测试，换成 `settings-page.test.tsx`、`settings-nav.test.ts`。`ui-store` 增 `settingsRoute` / `openSettings` / `setSettingsRoute`；齿轮、英语角、备忘录、新增单词、聊天页返回改用新入口；`app.tsx` 的返回层级随之更新；`mic-probe-card` 去掉与页标题重复的头部；`memo-key-section` 改为 `MemoKeyPanel`（百炼 Key 三级页内容）；`clean.css` 增子页入场动效，分段滑块的过渡加上 top / height。重置宠物的说明改为与 `resetPet` 的实际行为一致。文档同步：`ux.md`、shell `SPEC` / `PRD` / `INDEX`、pet `PRD` / `ACCEPTANCE`（PET-AC-32）、`status.md`、`pitfalls.md`（§18）、`decisions.md`（D151）。
 - 修复（浏览器与真机发现）：入场位移挂在页面根节点上，撑宽 WebView 布局视口，整页可横向拖 16px → 位移移到 `overflow-hidden` 的内层；分段换行时滑块整块拉高 → 滑块按选中项实测 top / height，「最长常亮」5 档改为一行；重置说明与行为不一致 → 改文案并加测试；两处说明文字的孤字断行 → 缩短。
 - 证据：`pnpm typecheck` / `lint` 通过；`pnpm test` 116 files / 984 tests 通过；`check-docs` / `check-boundaries` 通过；`scripts/build-android.sh` 构建成功两次，`scripts/install-android.sh` 覆盖安装；真机 23 项导航检查全过（系统返回键逐级回退、消息通道返回数据与关于、重置页返回键先收起确认、宠物页底部无横向溢出）；真机截图存于 `artifacts/device-qa/`（不入库）：设置首页、宠物页（顶 / 底）、语音与麦克风、麦克风选择（实验）、百炼 Key、数据与关于。
+
+## 2026-12-02 · 发布 v2026.12.02 同日更新（构建自 b4b6de3）
+
+- 目标：把手机设置三级（D151）、浅色底 `#fcfcfc`（D150）与电脑端「全局监听」状态打进当日安装包。按 [发版 runbook](engineering/release.md) §4 同日重发沿用同一 tag，覆盖两个 asset；tag 不移动，仍指向 `e79d127`，说明里写明构建提交。
+- 过程：`scripts/package-release.sh` 先打安卓 release（aarch64，apksigner 证书 `CN=Sidekick`，SHA-256 `c25b5c04…`，与上一版相同，覆盖升级无需换 key），再打桌面 DMG（「Sidekick Dev」签名，未公证）；`publish-release.sh --dry-run` 预览后正式上传；说明用 `gh release edit` 手写（脚本对已存在的 release 不改说明）。
+- 证据：GitHub 上两个 asset 的 digest 与本地 sha256 一致：APK `f91d8dbc…`（16620114 字节），DMG `0471073b…`（23513818 字节）；APK 原生库与上一版内容不同（嵌入前端 chunk 由 `mobile-Ck8EnS14.js` 变为 `mobile-BTn-80zx.js`）；`hdiutil verify` 通过。未做：真机安装 release 包（真机当前是 debug 签名，覆盖安装会失败，需先卸载并清空 App 数据，待确认）；桌面 `/download/apk` 内嵌包哈希比对（需运行桌面端）。
