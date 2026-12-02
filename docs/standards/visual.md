@@ -35,6 +35,8 @@ load: on-demand
 | 阴影 | 少，靠描边与明度分层 | 极轻顶光，几乎无投影 |
 | 宠物舞台 | `#030e12` 深海自发光 | `#dcebe7` 海玻璃舞台 |
 
+手机例外（D150，2026-12-02）：`.mobile-clean` 的浅色页底与宠物舞台改为 `#fcfcfc`（近白、中性、无青灰色偏，取代 `#f7f8f8`），深色不变。body 读不到 `.mobile-clean` 的令牌，所以 `app/index.html` 首屏脚本在手机入口打 `data-platform="mobile"`，内联规则把 body 刷成同一浅色底，冷启动到手机页挂载前不露出 `#e7efed`。桌面与共享 `tokens.css` 不受影响。
+
 - 默认跟随系统：`sidekick:theme` 缺失/非法一律视为 `system`，首次启动、无存档时随系统亮暗（运行时见 [frontend-architecture](../frontend-architecture.md#6-样式规范)）；只有 localStorage 不可用（隐私模式等）时运行时静默回退深色，偏好本身不会写成 `dark`。
 - 浅色是独立手调的一套，不是反色；两套都必须单独验收对比度与视觉层级。
 - **宠物舞台随主题**：深色 `--pet-bg #030e12` 深海自发光；浅色换成「海玻璃舞台」`--pet-bg #dcebe7`（表面 `#f7fcfa`/`#edf7f3`、文字 `#0e2a2b`/`#3f5e5d`）。宠物资产不重绘、不加 CSS filter，浅底对比度偏低是已知代价（见 §8）。

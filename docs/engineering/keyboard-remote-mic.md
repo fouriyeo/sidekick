@@ -66,8 +66,8 @@ owner: engineering
 - `mic/remote-mic.ts`：控制器注册表 + `handleRemoteMicCommand`（收到命令 → 调控制器 → 必回 ack）。
 - `mic-button.tsx`：`heldRef`（手指按住）与 `remoteRef`（键盘遥控）分开，`isCapturing()` 二者取或；`startRecording(event?)` 少传 event 即遥控路径，返回 `{ok, code}` 供 ack 使用；pointer 专属逻辑（capture/cancelZone/位移）只在 pointer 路径执行。
 - `voice-recorder.ts`：`AudioContext.state !== "running"` 时抛 `AudioBlockedError`，上层回 `audio_blocked`（安卓自动播放策略，要求先有用户手势）。
-- 设置：`更多 › 麦克风 › 电脑遥控录音`（`settings.remoteMic`，默认开）；连上电脑与开关变化时各发一次 `mic.remote.status`。
-- 后台待命：`更多 › 麦克风 › 后台待命`（`settings.remoteMicStandby`，默认关）。开启时申请 `RECORD_AUDIO` + `POST_NOTIFICATIONS`，启动 `RemoteMicService`；通知栏常驻「电脑遥控待命」，录音时变「正在录音」。
+- 设置：`设置 › 语音与麦克风 › 电脑遥控录音`（`settings.remoteMic`，默认开）；连上电脑与开关变化时各发一次 `mic.remote.status`。
+- 后台待命：`设置 › 语音与麦克风 › 后台待命`（`settings.remoteMicStandby`，默认关）。开启时申请 `RECORD_AUDIO` + `POST_NOTIFICATIONS`，启动 `RemoteMicService`；通知栏常驻「电脑遥控待命」，录音时变「正在录音」。
 - 待命只在前台可见时启动（Android 12+/14+ 限制）；切后台/锁屏后由 FGS + Rust 继续，JS 不参与采集。
 - 采集参数：16k mono PCM16、100ms 一帧；服务写 `<files>/remote-mic/<session>.pcm`，Rust 每 20–50ms tail 新增字节，按 3200 字节组帧；停止时写 `<path>.stop`（原因），Rust 读后发 `mic.stop`。
 

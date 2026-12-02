@@ -164,7 +164,7 @@ UI 事件
    - `applyTheme` 负责双写 `data-theme` + `.dark` + `color-scheme`，三者不能只改一个。
 3. 跟随系统与多窗口同步：偏好为 `system` 时监听 `matchMedia("(prefers-color-scheme: light)")` 的 `change`；任意窗口改偏好通过 `storage` 事件同步到其它窗口。
 4. Sonner 跟随主题：`shared/ui/sonner.tsx` 用 `useTheme().resolved` 作为 `<Sonner theme={...}>`，不写死 dark。
-5. 设置入口：桌面「设置 → 外观」与手机「更多 → 外观」共用 `shared/ui/theme-options.tsx`（跟随系统 / 浅色 / 深色，`aria-pressed`）；默认跟随系统，宠物舞台的 `--pet-*` 也一起跟随（D76）。
+5. 设置入口：桌面「设置 → 外观」与手机「设置 → 外观」（首页卡片）共用 `shared/ui/theme-options.tsx`（跟随系统 / 浅色 / 深色，`aria-pressed`）；默认跟随系统，宠物舞台的 `--pet-*` 也一起跟随（D76）。
 
 **令牌示例**
 
@@ -269,7 +269,7 @@ pnpm dlx shadcn@latest add button input label dialog sheet tabs switch tooltip s
 - 手机：`mobile/ui-store.ts` 的 `MobileView = pet | settings | chat | asking | offline` + `scanOpen`；根页面按 view 渲染宠物/设置/二级页，无底部 tab；返回栈在 `mobile/system-back.ts`。
 - 视图切换不是数据状态：当页数据由数据 store 提供——桌面 `useDesktopStatusStore`（status / sessionList / updatedAt）、`useDesktopClientsStore`（clients 近似台数）、`useDesktopVoiceStore`（最近一次语音）、`useHookStore`（联动状态与设置）；`useDesktopActivityStore` / `desktop-activity-events.ts` 仍保留但不再有 UI 渲染（D80 后无活动流）。手机 `session-store`（会话卡 + 清除标记）与 `first-use/store.ts`（`micReady` / `dismissed` 本机持久化）。
 - `status` 解析集中在数据 store；D78 的工具动作文案由 `shared/lib/sessions.ts` 统一派生，桌面与手机共用，不各写一套映射。
-- Android 返回键统一从 `shared/lib/tauri.ts` 的 `subscribeBackButton` 进入（App 启动注册一次）；「更多」页往 `mobile/system-back.ts` 的返回栈压处理函数，其它二级页由 `MobileApp` 按视图层级处理，根页面兜底「再按一次退出」（2 秒窗口，之后调 `exitApp`）。规则见 [standards/ux.md](./standards/ux.md) §4.1。
+- Android 返回键统一从 `shared/lib/tauri.ts` 的 `subscribeBackButton` 进入（App 启动注册一次）；设置页（`SettingsPage`）往 `mobile/system-back.ts` 的返回栈压处理函数（逐级回退），其它二级页由 `MobileApp` 按视图层级处理，根页面兜底「再按一次退出」（2 秒窗口，之后调 `exitApp`）。规则见 [standards/ux.md](./standards/ux.md) §4.1。
 
 ## 10. 质量与测试
 

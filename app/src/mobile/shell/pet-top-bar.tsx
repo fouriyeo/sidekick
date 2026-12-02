@@ -42,6 +42,7 @@ function todayNumbers(stats: TokenUsageStats | null): { cost: string; tokens: st
  */
 export function PetTopBar() {
   const setView = useUiStore((state) => state.setView);
+  const openSettings = useUiStore((state) => state.openSettings);
   const openOffline = useUiStore((state) => state.openOffline);
   const connection = useConnectionView();
   const connected = useConnectionStore((state) => state.status === "connected");
@@ -62,7 +63,7 @@ export function PetTopBar() {
           type="button"
           aria-label="设置"
           className={cn(HIT_CLASS, "size-11")}
-          onClick={() => setView("settings")}
+          onClick={() => openSettings()}
         >
           <Settings aria-hidden="true" className={ICON_CLASS} strokeWidth={1.6} />
         </button>

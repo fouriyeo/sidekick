@@ -810,3 +810,20 @@
 - 边界：不改 `same_as` 语义——识别不出身份时仍按「不同 App」处理，宁可只复制也不往错误窗口粘贴；不引入 Accessibility API 读窗口，保持 `lsappinfo` 文本解析，少一个授权依赖。
 - 代价：仍依赖 `lsappinfo` 的文本格式（没有稳定 API 承诺），靠真机探针单测兜底；每次插入多两次 `lsappinfo` 进程（沿用原实现）。
 - 证据：`cargo test --lib` 269 passed，其中 `desktop_mic` 7 项（旧格式 / 新格式 / 跨格式判等 / bundle id 优先 / 空输出 / 真机探针）；修复前的真实会话日志为 `target_mismatch`。
+
+## D150 · 手机浅色底改为 `#fcfcfc`（近白中性），body 同色防首屏露青灰（2026-12-02）｜生效
+
+- 决策：手机 `.mobile-clean` 浅色的 `--background` 与 `--pet-bg` 由 `#f7f8f8` 改为 `#fcfcfc`（近白、中性、无青灰色偏）；浅色会话浮层保持白卡 + 轻阴影，不靠半透明灰抬层。`app/index.html` 首屏脚本在手机入口（Android UA 或 `?role=mobile`）打 `data-platform="mobile"`，内联规则 `html[data-platform="mobile"]:not(.dark) body` 把 body 刷成同一底色；`mobile.tsx` 挂载时补打标记。
+- 原因：用户对比截图后认为原底偏灰、上一版 demo 的 `#F5F8F9` 偏青，要求更淡、更干净。候选里 `#FAFAFA` 仍偏灰、`#FBFCFC` 带青、`#FFFFFF` 会话浮层消失，选 `#FCFCFC`。另外发现 body 读的是共享浅色 `--background #e7efed`（青灰），手机 chunk 动态加载，冷启动到挂载之间会露出青灰，所以不能只改 `.mobile-clean` 令牌。
+- 边界：只改手机浅色。深色（`#0b0b0c` 舞台、深海 body）不动；桌面（`.desktop-ios`）与共享 `tokens.css` 的浅色 `--background` 不动；`--card` / `--wash` / `--secondary` 等表面令牌不动。
+- 代价：近白底与白卡的层次主要靠阴影与字重，对比比原来弱；若真机上卡片不够清楚，优先调表面令牌或阴影，不回到有色底。
+- 证据：`pnpm typecheck` / `lint` 通过；`pnpm test` 115 files / 974 tests 通过；`check-docs` 通过。真机（RMX3370 / Android 13 / WebView 103，无线调试，`scripts/build-android.sh` + `install-android.sh` 覆盖安装后冷启动）：舞台与备忘录空白区截图取样 251–252 / 252（旧 `#f7f8f8` 为 247–248）；WebView 经 devtools 读到 UA 含 Android、`data-platform="mobile"`、body `rgb(252,252,252)`、`--pet-bg` / `--background` `#fcfcfc`、boop-face 皮肤 201；无崩溃、进程未重启。首帧（挂载前）的 body 底色由桌面浏览器延迟 `main.tsx` 验证，真机未逐帧抓取。浏览器 `?role=mobile`：浅色 `--pet-bg #fcfcfc`、body `rgb(252,252,252)`，深色仍 `#0b0b0c` / body `rgb(6,24,30)`；延迟 `main.tsx` 的挂载前首帧 body 已是 `rgb(252,252,252)`；桌面 `data-platform` 为空、body 仍为桌面 `rgb(242,242,247)`。
+
+## D151 · 手机设置分三级：首页 6 行入口 + 外观卡 → 二级功能页（首句说明管什么）→ 三级小页；系统返回逐级回退（2026-12-02）｜生效
+
+- 决策：手机「更多」页（一条长列表，11 个分组）改为「设置」三级。一级首页只放首用清单（未完成时一行）、连接电脑、宠物页、语音与麦克风、备忘录与英语角、数据与关于 6 个入口，外观做成首页卡片（三选一即时生效）。每行 = 图标 + 「里面有什么」一句话 + 右侧一个状态词；需要你处理的状态（清单未完成、Key 未配置）用琥珀字，连接状态保持中性。二级页第一句话说明「这里管什么」：宠物页（声音与震动 / 动效 / 屏幕）、语音与麦克风（电脑遥控录音与后台待命、麦克风选择入口）、备忘录与英语角（百炼 Key 状态、保留录音与占用空间）、数据与关于（隐私说明、版本与字体、消息通道、重置入口）、首用清单（4 步）。三级页：百炼 Key（配对 / 粘贴 / 清除）、麦克风选择（实验）、重置宠物（二次确认）。
+- 层级存在 `ui-store.settingsRoute`；`openSettings(route?)` 可从任意页直接落到某一层（英语角、备忘录、新增单词的「去设置」落到百炼 Key）；系统返回与页头返回逐级回退，到首页后由根页面回宠物。消息通道只从「数据与关于」进入，返回回到数据与关于，不回宠物。
+- 原因：一级 11 个分组混着开关、表单和导航，进去不知道这页管什么（用户反馈）。按「谁会去动它」分层：日常看状态的放一级，偶尔配置的进二级，只做一次或有风险的（配对、重置）进三级。
+- 边界：只改手机端；桌面设置（D85 / D104 的 push 结构）不动。宠物存储字段与 `resetPet` 语义不变；重置的说明改为与实现一致（清心情、精力与见面记录，保留设置、连接、语音与百炼 Key）。麦克风选择仍只记偏好，不改按住说话的录音链路。
+- 代价：低频设置多一次点按才能改；三级页让导航变深，靠每页一句说明与返回键兜底。二、三级页的进入动效只动 `transform` / `opacity`，并尊重减少动效。
+- 证据：`pnpm typecheck` / `lint` 通过；`pnpm test` 116 files / 984 tests 通过（新增 `settings-page.test.tsx`、`settings-nav.test.ts`，删除 `more-page.test.tsx`，`app.test` / `chat-page.test` / `words-page.test` 同步到新层级）；`check-docs` 通过（仅 `visual.md` 300 行的老警告）、`check-boundaries` 通过。浏览器（390×844，浅色与深色九层）控制台无报错，加载后 0 / 300 / 900ms 的文档宽度都是 390。真机（RMX3370，Android 13，WebView 103，视口 360；`scripts/build-android.sh` 构建两次，第二次只改两处文案，`install-android.sh` 覆盖安装）：23 项检查全过，包括齿轮进入、各级进出、`adb shell input keyevent 4` 逐级返回回宠物、消息通道返回数据与关于、重置页返回键先收起确认、宠物页底部滚动且 `scrollWidth == innerWidth`。真机与浏览器里发现并修掉三处问题：入场位移撑宽布局视口、分段滑块换行后整块拉高、重置文案与行为不一致（见 `pitfalls.md` §18）。

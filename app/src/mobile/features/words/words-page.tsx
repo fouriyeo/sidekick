@@ -123,6 +123,7 @@ function ConsentGate({
  */
 export function WordsPage() {
   const setView = useUiStore((state) => state.setView);
+  const openSettings = useUiStore((state) => state.openSettings);
   const openOffline = useUiStore((state) => state.openOffline);
   const connected = useConnectionStore((state) => state.status === "connected");
 
@@ -351,7 +352,7 @@ export function WordsPage() {
                 <button
                   type="button"
                   className="flex min-h-11 shrink-0 items-center text-[13px] text-decide"
-                  onClick={() => setView("settings")}
+                  onClick={() => openSettings("bailian-key")}
                 >
                   去设置
                 </button>
@@ -366,7 +367,7 @@ export function WordsPage() {
                 <button
                   type="button"
                   className="flex min-h-11 shrink-0 items-center text-[13px] text-primary"
-                  onClick={() => (connected ? setView("settings") : openOffline())}
+                  onClick={() => (connected ? openSettings("bailian-key") : openOffline())}
                 >
                   {connected ? "去配对" : "去连接"}
                 </button>

@@ -1,10 +1,7 @@
-import { cn } from "cn";
-import { KeyRound, Smartphone } from "lucide-react";
+import { ClipboardPaste, KeyRound, Smartphone } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { formatBytes } from "@/mobile/features/memo/format";
 import { useMemoStore } from "@/mobile/features/memo/memo-store";
-import { Toggle } from "@/mobile/features/settings/toggle";
 import { memoPairRequest, normalizeError } from "@/shared/lib/tauri";
 
 const CARD = "overflow-hidden rounded-2xl border-[0.5px] border-border bg-card";
@@ -15,21 +12,16 @@ function Hairline() {
 }
 
 /**
- * 设置页「备忘录」分组：保留录音、占用空间、Key 与一次性配对码。
+ * 百炼 Key 面板（设置 › 备忘录与英语角 › 百炼 Key 三级页的内容）。
  *
- * Key 的来源有两条：电脑生成 6 位码后手机输入（推荐），或手动粘贴。
- * 配对结果由 `MobileApp` 统一接 `memo.pair.result`，这里只负责发请求与展示状态。
+ * 备忘录整理与英语角解释共用这一把 Key。来源有两条：电脑生成 6 位码后手机输入（推荐），
+ * 或直接粘贴。配对结果由 `MobileApp` 统一接 `memo.pair.result`，这里只负责发请求与展示状态。
  */
-export function MemoSettingsSection() {
+export function MemoKeyPanel() {
   const key = useMemoStore((state) => state.key);
-  const storage = useMemoStore((state) => state.storage);
-  const keepAudio = useMemoStore((state) => state.keepAudio);
   const loadKey = useMemoStore((state) => state.loadKey);
-  const load = useMemoStore((state) => state.load);
-  const loadStorage = useMemoStore((state) => state.loadStorage);
   const saveKey = useMemoStore((state) => state.saveKey);
   const clearKey = useMemoStore((state) => state.clearKey);
-  const setKeepAudio = useMemoStore((state) => state.setKeepAudio);
 
   const [keyInput, setKeyInput] = useState("");
   const [code, setCode] = useState("");
@@ -38,8 +30,7 @@ export function MemoSettingsSection() {
 
   useEffect(() => {
     void loadKey();
-    void loadStorage();
-  }, [loadKey, loadStorage]);
+  }, [loadKey]);
 
   const save = async () => {
     if (busy) return;
@@ -83,45 +74,18 @@ export function MemoSettingsSection() {
   };
 
   return (
-    <>
-      <section aria-label="备忘录" className={CARD}>
-        <div className={ROW}>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] leading-[21px] text-foreground">保留录音</span>
-            <span className="mt-1 block text-[13px] leading-[19px] text-muted-foreground">
-              16k WAV，约 115MB/小时；关掉只留文字
-            </span>
-          </span>
-          <Toggle
-            label="保留录音"
-            checked={keepAudio}
-            onCheckedChange={(checked) => {
-              setKeepAudio(checked);
-              void load();
-              void loadStorage();
-            }}
-          />
-        </div>
-        <Hairline />
-        <div className={ROW}>
-          <span className="min-w-0 flex-1 text-[15px] leading-[21px] text-foreground">
-            占用空间
-          </span>
-          <span className="shrink-0 text-[13px] tabular-nums text-muted-foreground">
-            {storage ? `${storage.count} 条 · ${formatBytes(storage.audioBytes)}` : "—"}
-          </span>
-        </div>
-      </section>
-
-      <section aria-label="百炼 Key" className={cn(CARD, "mt-3")}>
+    <div className="flex flex-col gap-3">
+      <section aria-label="当前 Key" className={CARD}>
         <div className={ROW}>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-muted text-muted-foreground">
             <KeyRound aria-hidden="true" className="size-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] leading-[21px] text-foreground">百炼 Key</span>
+            <span className="block text-[15px] leading-[21px] text-foreground">
+              {key?.hasKey ? "已配置" : "未配置"}
+            </span>
             <span className="mt-1 block truncate text-[13px] leading-[19px] text-muted-foreground">
-              {key?.hasKey ? `已配置 · ${key.keyMasked ?? ""}` : "未配置，录音无法整理"}
+              {key?.hasKey ? (key.keyMasked ?? "") : "还没有 Key，备忘录和英语角用不了"}
             </span>
           </span>
           {key?.hasKey && (
@@ -134,36 +98,17 @@ export function MemoSettingsSection() {
             </button>
           )}
         </div>
-        <Hairline />
-        <div className="flex items-center gap-2 px-4 py-3">
-          <input
-            type="password"
-            inputMode="text"
-            autoComplete="off"
-            aria-label="粘贴百炼 API Key"
-            placeholder="粘贴 sk-…"
-            className="min-h-10 min-w-0 flex-1 rounded-[10px] bg-muted px-3 text-[14px] text-foreground outline-none placeholder:text-muted-foreground"
-            value={keyInput}
-            onChange={(event) => setKeyInput(event.target.value)}
-          />
-          <button
-            type="button"
-            disabled={busy || keyInput.trim().length < 8}
-            className="min-h-10 shrink-0 rounded-full bg-primary px-4 text-[13px] text-primary-foreground disabled:opacity-40"
-            onClick={() => void save()}
-          >
-            保存
-          </button>
-        </div>
       </section>
 
-      <section aria-label="从电脑配对" className={cn(CARD, "mt-3")}>
+      <section aria-label="从电脑配对" className={CARD}>
         <div className={ROW}>
           <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-muted text-muted-foreground">
             <Smartphone aria-hidden="true" className="size-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] leading-[21px] text-foreground">从电脑配对</span>
+            <span className="block text-[15px] leading-[21px] text-foreground">
+              从电脑配对（推荐）
+            </span>
             <span className="mt-1 block text-[13px] leading-[19px] text-muted-foreground">
               电脑「语音」页生成 6 位码，2 分钟内有效
             </span>
@@ -191,6 +136,41 @@ export function MemoSettingsSection() {
           </button>
         </div>
       </section>
-    </>
+
+      <section aria-label="手动粘贴" className={CARD}>
+        <div className={ROW}>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-muted text-muted-foreground">
+            <ClipboardPaste aria-hidden="true" className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] leading-[21px] text-foreground">手动粘贴</span>
+            <span className="mt-1 block text-[13px] leading-[19px] text-muted-foreground">
+              粘贴以 sk- 开头的百炼 API Key
+            </span>
+          </span>
+        </div>
+        <Hairline />
+        <div className="flex items-center gap-2 px-4 py-3">
+          <input
+            type="password"
+            inputMode="text"
+            autoComplete="off"
+            aria-label="粘贴百炼 API Key"
+            placeholder="粘贴 sk-…"
+            className="min-h-10 min-w-0 flex-1 rounded-[10px] bg-muted px-3 text-[14px] text-foreground outline-none placeholder:text-muted-foreground"
+            value={keyInput}
+            onChange={(event) => setKeyInput(event.target.value)}
+          />
+          <button
+            type="button"
+            disabled={busy || keyInput.trim().length < 8}
+            className="min-h-10 shrink-0 rounded-full bg-primary px-4 text-[13px] text-primary-foreground disabled:opacity-40"
+            onClick={() => void save()}
+          >
+            保存
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }

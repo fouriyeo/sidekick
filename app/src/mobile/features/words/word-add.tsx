@@ -24,7 +24,7 @@ export function WordAddPage({
 }) {
   const status = useWordsStore((state) => state.status);
   const add = useWordsStore((state) => state.add);
-  const setView = useUiStore((state) => state.setView);
+  const openSettings = useUiStore((state) => state.openSettings);
 
   const [word, setWord] = useState("");
   const [context, setContext] = useState("");
@@ -72,7 +72,7 @@ export function WordAddPage({
             <button
               type="button"
               className="flex min-h-11 shrink-0 items-center text-[13px] text-decide"
-              onClick={() => setView("settings")}
+              onClick={() => openSettings("bailian-key")}
             >
               去设置
             </button>

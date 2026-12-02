@@ -135,6 +135,7 @@ export function MemoPage() {
   const loadKey = useMemoStore((state) => state.loadKey);
   const setRecorderPhase = useMemoStore((state) => state.setRecorderPhase);
   const setView = useUiStore((state) => state.setView);
+  const openSettings = useUiStore((state) => state.openSettings);
 
   const [selectedKey, setSelectedKey] = useState(() => dayKey(Date.now()));
   const [calendarView, setCalendarView] = useState<MemoCalendarViewMode>(initialCalendarView);
@@ -281,7 +282,7 @@ export function MemoPage() {
               recording && "opacity-60",
             )}
             disabled={recording}
-            onClick={() => setView("settings")}
+            onClick={() => openSettings("bailian-key")}
           >
             <span className="min-w-0 flex-1 text-[13px] leading-[19px] text-foreground">
               还没有百炼 Key。先在电脑「语音」页配对，或去设置里粘贴。

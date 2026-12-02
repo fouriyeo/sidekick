@@ -28,6 +28,7 @@ owner: engineering
 - **桌面令牌作用域**：颜色/圆角/材质全在 `app/src/desktop/styles/ios.css` 的 `.desktop-ios`（同时挂根 div 与 `<html>`，portal 才吃得到）；用语义类（`bg-card`/`text-muted-foreground`/`text-signal`/`--ios-*`），不要写死颜色、不要拿 `tokens.css` 当桌面色板。
 - **弹层要吃到桌面令牌**：Dialog/Sheet portal 到 `body`，所以 `desktop/app.tsx` 把 `.desktop-ios` 也加到 `<html>`；离开该 class 弹层会掉回深海令牌。
 - **舞台随主题（D76）**：`--pet-*` 随 `data-theme`——深色深海自发光（`--pet-bg #030e12`），浅色海玻璃（`--pet-bg #dcebe7`、surface `#f7fcfa`/`#edf7f3`、text `#0e2a2b`/`#3f5e5d`、border `#9dbab4`）+ `--pet-coral-foreground`。始终深色的表面（桌面麦克风浮层）用 `.deep-sea-scope` 钉住深色 pet 令牌与 `--signal/--ring/--decide/--destructive/--abyss`；`SignalDot tone="stage"` 只表示「用 pet 令牌」。宠物皮肤不重绘、不加 filter（浅底对比偏低是接受的代价）。
+- **body 底色不跟 `.mobile-clean`（D150）**：`globals.css` 的 `body` 用 `var(--background)`，浅色落在 `:root[data-theme=light]` 的 `#e7efed` 上；`.mobile-clean` 只覆盖子树，而手机 chunk 是 `main.tsx` 动态加载的，首屏到挂载之间、回弹时 body 都是青灰。症状：冷启动闪一下青灰，或手机页底色与画布对不上。正确做法：手机入口在首屏脚本打 `data-platform="mobile"`，`index.html` 里 `html[data-platform="mobile"]:not(.dark) body` 同色刷掉，`mobile.tsx` 挂载时补打标记。不要只改 `.mobile-clean` 令牌，也不要给 `<body>` 加平台 class（见 §1）。
 - **WebView 103 兼容**：不支持 `oklch`/`dvh`/`color-mix`——颜色用 `tokens.css` 的 hex，`h-dvh` 由 `globals.css` 未分层 `100vh` 覆盖。**也不支持 CSS `translate` 属性**：Tailwind v4 的 `translate-x/y-*` 编译成 `translate:`，真机被忽略（元素偏半个自身宽度）。居中用 `inset-x-0` + flex `items-center` 或 `left-0 right-0 mx-auto`，不要 `left-1/2 -translate-x-1/2`。
 - **手机字体（D91，取代 MiSans）**：Android WebView 把 `sans-serif` 解析成 OEM 字体（OPlusSans），宽而厚；随包 `app/src/mobile/assets/fonts/HarmonyOS_SansSC_Regular.ttf`（400，8.1MB），`clean.css` `@font-face` + `.mobile-clean` 首选，**许可禁止转 WOFF2/subset**；标题 15/21、正文 13/19，全手机 400。
 - **桌面文案红线**：不写页面说明句、mono 大写装饰、「暂无数据」；每行只有标题 + 一个短值/一句状态；只有危险操作、隐私承诺、必须输入提示可留一句。
@@ -35,7 +36,7 @@ owner: engineering
 ## 3. Android 真机与权限
 
 - **手机只支持竖屏**：`use-orientation`/`posture`/`SET_POSTURE` 已删除；`scripts/patch-android-manifest.mjs` 写 `screenOrientation="portrait"`；旧存档 `posture` 被忽略；不写 `landscape:` 断点。
-- **Android 返回键**：App 启动注册一次 `subscribeBackButton`；「更多」页走 `mobile/system-back.ts` 返回栈，其它二级页由 `MobileApp` 按视图层级处理，根页面「再按一次退出」（2 秒内第二次 `exitApp()`，需 `core:app:allow-exit`）。**新增全屏页面必须 `pushBackHandler`**，否则按返回会被当成退出确认。
+- **Android 返回键**：App 启动注册一次 `subscribeBackButton`；设置页（`SettingsPage`）走 `mobile/system-back.ts` 返回栈，其它二级页由 `MobileApp` 按视图层级处理，根页面「再按一次退出」（2 秒内第二次 `exitApp()`，需 `core:app:allow-exit`）。**新增全屏页面必须 `pushBackHandler`**，否则按返回会被当成退出确认。
 - **手机返回层级与录音**：settings/chat/asking/usage → pet，offline → 上一页，scan → offline；录音中所有换页入口由 `ui-store.setView` 拦截（旧 3 档的「录音中 · 松手后再切页」文案已废）。
 - **屏幕常亮**：走原生窗口标志（`keep_awake.rs`，`with_webview` + `jni_handle().exec`），不用 `navigator.wakeLock`；`jni` 锁 0.21 且只加 Android 目标；无需 `WAKE_LOCK` 权限；`useKeepAwake(active, maxDurationMs)` 到点释放、回前台重新计时（`keepAwakeHours` 默认 2，0 = 不限）。
 - **触感**：WebView 默认长按会由系统发 `LONG_PRESS` 震动，启动时 `disable_webview_haptics` 关掉；App 触感走 `haptic(style)` → `performHapticFeedback`（light/medium/success/error），**不需要 VIBRATE 权限**；`navigator.vibrate` 会被忽略。宠物页用 `user-select:none` + `-webkit-touch-callout:none` + `contextmenu` 阻止选中。
@@ -133,7 +134,7 @@ owner: engineering
 - **宠物资产红线（D69/D77/D132）**：不重绘角色、不改皮肤素材、不加第二套动画方案；BoopFace 的按压/拖天线/视线跟随保持关闭；手机舞台背景声呐环不要加回来；麦克风只驱动动作，不产生 `PetEvent`、不放音效。
 - **宠物背景不要加光晕**：OLED 像素自发光，光晕/大面积亮色渐变直接耗电；舞台只用 `--pet-bg` 单一纯色底，装饰只做小面积低亮度（D58）。
 - **宠物触摸互动已下线（D69）**：点击/长按/抚摸无任何反应，不再有 `POKE`/`PET_*`/`interacting`/亲密度/触摸爱心；不要再加 pointer 手势。**麦克风反应已下线（D77）**：录音时宠物姿态/气泡/触感不变，只保留 `micListening` 门禁静音 AI 音效/触感。变暗遮罩点击唤醒是屏幕行为，不是宠物互动。
-- **首次命名/改名已下线**：宠物固定显示「小跟班」，`first_meet` 文案「你来了。我是小跟班。」；不要再加命名弹层/`NAME_SET`/`celebrating`/`happy`/爱心/`phaseUntil`/`setName`，也不要给 `PetSaveV1` 加 `name`。`onboarded` 只表示「是否已见过面」；旧存档 `name` 忽略。手机「更多」页分组固定 01 连接 / 02 外观 / 03 反馈 / 04 显示 / 05 数据与关于（含重置宠物）/ 06 消息通道。
+- **首次命名/改名已下线**：宠物固定显示「小跟班」，`first_meet` 文案「你来了。我是小跟班。」；不要再加命名弹层/`NAME_SET`/`celebrating`/`happy`/爱心/`phaseUntil`/`setName`，也不要给 `PetSaveV1` 加 `name`。`onboarded` 只表示「是否已见过面」；旧存档 `name` 忽略。手机设置已按 D151 分三级（首页 → 二级功能页 → 三级小页），不要把开关摊回一页；层级在 `ui-store.settingsRoute`，系统返回由 `SettingsPage` 的返回栈逐级回退（见 §18）。
 - **变暗/常亮时长**：`dimMinutes`（默认 5，1–60）与 `keepAwakeHours`（默认 2，0 = 不限）在 `persistence.ts` 归一化；改默认值同步迁移测试与 `docs/prd/pet/SPEC.md` §7。
 - **手机会话列表**：`sessionList` 随 `status` 广播（≤50 条、标题 ≤80 字符、`tool` 仅 working 有值）；`session-store` 用本地清除标记过滤（`lastEventAt <= cleared.through`），标记存 `sidekick-sessions.json` 只含 id/at/through（7 天 TTL、≤200 条）；已完成会话 2 小时无新事件自动隐藏（派生过滤，不落盘）。**已归档会话不下发**：桌面桥读 `$DSH_HOME/storages/workspace.json` 的 `global.archivedSessionIds`（2s 缓存）过滤并按可见列表重算聚合态。改 `sessionList` 字段同步 `protocol/README.md`、Rust 桥、手机解析三处。
 - **会话卡浮层（D107）**：绝对定位浮层（`absolute inset-x-4 top-2 z-20`），**不要放回文档流**（进流后展开会把宠物往下顶）。舞台 `reserveTop = sessionFeedReserveHeight(rows.length)`，折叠/展开都按折叠高度居中，宠物固定 230（`--pet-session-shift` 已删）；卡片用 inline `max-height` 过渡，`SESSION_FEED_HEADER_H`/`SESSION_ROW_H`/`SESSION_FEED_FOOTER_H` 与 Tailwind `h-10`/`h-[50px]`/`h-8` 必须同步；展开时 z-10 catcher 点空白收起，`pushBackHandler` 先收列表；新完成由 `session-store.apply` 比对上一份快照（首份只做基线），`pendingExpand` + `freshIds`(4s) 驱动自动展开与 1.4s 脉冲。
@@ -209,3 +210,10 @@ owner: engineering
 - **`lsappinfo` 输出格式会随 macOS 版本变**：症状是每次按快捷键都提示「已复制；焦点已变」（`reason=target_mismatch`），剪贴板有文本、输入框永远空白，而辅助功能是勾着的。原因：`front_app()` 用 `extract_quoted("\"CFBundleIdentifier\"=\"")` / `extract_quoted("\"LSDisplayName\"=\"")` 解析 `lsappinfo info -only bundleid,name`，macOS 27.2.1（26B131）已改成首行 `"X" ASN:0x0-…: (in front)` + 缩进 `bundleID="com.x"`、`bundle path=[ NULL ]`，两个 marker 全落空 → 前后两次 `FrontApp` 都是 `{None,None}` → `same_as()` 恒 false。正确做法：两套格式都认（`parse_front_app`），并留一个跑真实 `lsappinfo` 的单测当探针（`parses_real_lsappinfo_output`）；**排查时先看 `[mic] insert outcome=… same_app=… trusted=…` 那一行**——`trusted=true` 就说明不是 TCC，别再让人去重勾辅助功能。
 - **同一个「不自动粘贴」有三种完全不同的原因**：`trusted=false` → TCC/CDHash（见 §5 自动粘贴 TCC）；`secure=true` → 系统开了安全输入；`same_app=false` → 前台应用识别/焦点问题（本节）。三者都长成「文本在剪贴板里、没进输入框」，只看现象会误判，必须读日志那一行。
 - **别用 `lsappinfo front` 的返回串直接比对**：它只给 ASN（`ASN:0x0-0x88d88d:`），两个 ASN 一定不同，必须先解析成 bundle id / 显示名再比；跨格式的同一个 App（旧版解析 vs 新版解析）要判等，否则升级系统后「同一窗口」也会判成「焦点变了」。
+
+## 18. 手机设置分级与 WebView 布局（D151，2026-12-02）
+
+- **入场位移把整页撑宽 16px**：症状是二、三级页进入后整页能横向拖动；浏览器与真机里 `document.documentElement.scrollWidth` 是 406，`body` 仍是 390，而且不会回缩。原因：`translateX(16px)` 的入场动效挂在 `MobilePage` 根节点上，位移被算进文档滚动宽度，WebView 为容纳它放宽布局视口，之后不收回。正确做法：动效挂在页面自身 `overflow-hidden` 之内的包裹层（`SettingsSubPage` 的内层 div），或只动 `opacity`；验证时在加载后 0 / 300 / 900ms 各读一次 `scrollWidth`，要求等于 `innerWidth`，真机（RMX3370，视口 360）用 CDP 读。
+- **分段滑块换行后整块拉高**：症状是选项超过一行（6 个变暗档位排成 3×2）时，白色选中块盖住两行。原因：滑块写死 `top: 3px; height: calc(100% - 6px)`，只按选中按钮的 left / width 定位，多行时高度就是整个控件。正确做法：滑块用选中按钮的 `offsetTop` / `offsetHeight` 定位，并把 top / height 放进过渡；能一行放下的（如 5 个常亮时长）直接 `grid-cols-5`，不要靠换行。
+- **文案写了但没对照实现**：症状是重置确认写着「外观、反馈与显示设置都会恢复默认」，而 `resetPet` 保留 `settings`，只清心情、精力和见面记录（PRD 写的也是「保留设置」）。原因：文案从旧页面带过来，没有对照代码。正确做法：写危险操作的说明前先对照行为（`resetPet` 与 PRD），并用测试锁住（`settings-page.test.tsx` 断言重置后设置保留）。
+- **真机连按返回键会退出应用**：症状是驱动脚本在根页面连按两次返回后，`adb shell pidof` 查不到进程。原因：根页面第一次返回只提示「再按一次退出」，2 秒内第二次返回会 `exitApp`。正确做法：多级返回的真机脚本从设置首页或宠物页开始数，宠物页之后最多再按一次；进程被退出后先 `am start` 再取新 pid，并重建 `adb forward`。

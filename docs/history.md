@@ -158,3 +158,16 @@
 - 复现：用户反馈「电脑端快捷键输入不会自动进输入框」，桌面胶囊稳定显示「已复制；焦点已变」。用安装版二进制在终端启动抓 stderr：`[mic] insert outcome=copied reason=target_mismatch same_app=false secure=false trusted=true`——信任有、不是密码框，就是「以为焦点变了」。
 - 根因：`front_app()` 只认 `"CFBundleIdentifier"` / `"LSDisplayName"` 两个 marker，macOS 27.2.1（26B131）改成首行 `"X" ASN:…` + `bundleID="…"`，两字段全空 → `same_as()` 恒 false → 每次都跳过合成 ⌘V。与权限、打包无关（TCC 日志对 `/Applications/Sidekick.app` 返回 `authValue=2`）。
 - 修复：`parse_front_app()` 同时认新旧两套格式；`lsappinfo_front_info()` 拆出原始输出以便单测；新增真机探针单测。`cargo test --lib` 269 passed（`desktop_mic` 7 项）。
+
+## 2026-12-02 · 手机浅色底改 `#fcfcfc`，body 同色防首屏露青灰（D150）
+
+- 目标：按用户确认的「FCFCFC 版本」把手机浅色页底从 `#f7f8f8` 改成近白中性 `#fcfcfc`，并修掉冷启动时 body 露出的青灰 `#e7efed`。
+- 改动：`app/src/mobile/styles/clean.css` 浅色 `--background` / `--pet-bg` 改 `#fcfcfc`；`app/index.html` 首屏脚本在手机入口打 `data-platform="mobile"`，内联规则刷 body；`app/src/entries/mobile.tsx` 挂载时补打标记；`visual.md` 增加手机例外说明，`pitfalls.md` 新增 body 底色坑，`decisions.md` 新增 D150。
+- 证据：`pnpm typecheck` / `lint` 通过；`pnpm test` 115 files / 974 tests 通过；`check-docs` / `check-boundaries` 通过；`scripts/build-android.sh` 构建 debug APK 成功；真机（RMX3370 / Android 13 / WebView 103，无线调试，`scripts/build-android.sh` + `install-android.sh` 覆盖安装后冷启动）：舞台与备忘录空白区截图取样 251–252 / 252（旧 `#f7f8f8` 为 247–248）；WebView 经 devtools 读到 UA 含 Android、`data-platform="mobile"`、body `rgb(252,252,252)`、`--pet-bg` / `--background` `#fcfcfc`、boop-face 皮肤 201；无崩溃、进程未重启。首帧（挂载前）的 body 底色由桌面浏览器延迟 `main.tsx` 验证，真机未逐帧抓取。
+
+## 2026-12-02 · 手机设置改三级（D151）
+
+- 目标：手机设置一级 11 个分组混在一条长列表里，进去不知道这页管什么。按 D151 分三级：首页只留 6 行入口 + 外观卡，二、三级页第一句话说明管什么，系统返回逐级回退。
+- 改动：新增 `app/src/mobile/features/settings/`：`settings-nav.ts`（层级表）、`settings-ui.tsx`（卡片行、开关行、分段控件、页壳）、`first-use-steps.ts`（首用清单口径，纯函数 + hook）、`settings-page.tsx`（分发 + 返回栈）、`pages/` 下 9 个页面；删除 `more-page.tsx` 与其测试，换成 `settings-page.test.tsx`、`settings-nav.test.ts`。`ui-store` 增 `settingsRoute` / `openSettings` / `setSettingsRoute`；齿轮、英语角、备忘录、新增单词、聊天页返回改用新入口；`app.tsx` 的返回层级随之更新；`mic-probe-card` 去掉与页标题重复的头部；`memo-key-section` 改为 `MemoKeyPanel`（百炼 Key 三级页内容）；`clean.css` 增子页入场动效，分段滑块的过渡加上 top / height。重置宠物的说明改为与 `resetPet` 的实际行为一致。文档同步：`ux.md`、shell `SPEC` / `PRD` / `INDEX`、pet `PRD` / `ACCEPTANCE`（PET-AC-32）、`status.md`、`pitfalls.md`（§18）、`decisions.md`（D151）。
+- 修复（浏览器与真机发现）：入场位移挂在页面根节点上，撑宽 WebView 布局视口，整页可横向拖 16px → 位移移到 `overflow-hidden` 的内层；分段换行时滑块整块拉高 → 滑块按选中项实测 top / height，「最长常亮」5 档改为一行；重置说明与行为不一致 → 改文案并加测试；两处说明文字的孤字断行 → 缩短。
+- 证据：`pnpm typecheck` / `lint` 通过；`pnpm test` 116 files / 984 tests 通过；`check-docs` / `check-boundaries` 通过；`scripts/build-android.sh` 构建成功两次，`scripts/install-android.sh` 覆盖安装；真机 23 项导航检查全过（系统返回键逐级回退、消息通道返回数据与关于、重置页返回键先收起确认、宠物页底部无横向溢出）；真机截图存于 `artifacts/device-qa/`（不入库）：设置首页、宠物页（顶 / 底）、语音与麦克风、麦克风选择（实验）、百炼 Key、数据与关于。

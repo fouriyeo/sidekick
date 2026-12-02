@@ -259,7 +259,7 @@ describe("MobileApp 壳", () => {
     await renderApp();
 
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
-    expect(screen.getByRole("heading", { level: 1, name: "更多" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "设置" })).toBeInTheDocument();
 
     pressBack();
     expect(useUiStore.getState().view).toBe("pet");
@@ -298,13 +298,34 @@ describe("MobileApp 返回层级", () => {
     expect(tauri.exitApp).not.toHaveBeenCalled();
   });
 
-  it("chat（设置里的消息通道）→ pet", async () => {
+  it("chat（数据与关于里的消息通道）→ settings，层级保持", async () => {
     await renderApp();
-    act(() => useUiStore.setState({ view: "chat" }));
+    act(() => useUiStore.setState({ view: "chat", settingsRoute: "about" }));
 
     pressBack();
 
+    expect(useUiStore.getState().view).toBe("settings");
+    expect(useUiStore.getState().settingsRoute).toBe("about");
+  });
+
+  it("设置三级逐级回退：重置宠物 → 数据与关于 → 设置 → 宠物", async () => {
+    await renderApp();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    fireEvent.click(screen.getByRole("button", { name: /数据与关于/ }));
+    fireEvent.click(screen.getByRole("button", { name: /重置宠物/ }));
+    expect(useUiStore.getState().settingsRoute).toBe("reset-pet");
+
+    pressBack();
+    expect(useUiStore.getState().view).toBe("settings");
+    expect(useUiStore.getState().settingsRoute).toBe("about");
+
+    pressBack();
+    expect(useUiStore.getState().settingsRoute).toBe("root");
+    expect(useUiStore.getState().view).toBe("settings");
+
+    pressBack();
     expect(useUiStore.getState().view).toBe("pet");
+    expect(tauri.exitApp).not.toHaveBeenCalled();
   });
 
   it("words → pet", async () => {

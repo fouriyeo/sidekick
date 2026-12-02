@@ -143,13 +143,6 @@ export function MicProbeCard() {
       className="overflow-hidden rounded-2xl border-[0.5px] border-border bg-card"
     >
       <div className="px-4 pt-4 pb-3">
-        <p className="m-0 text-[15px] leading-[21px] text-foreground">麦克风选择（实验）</p>
-        <p className="mt-1 text-[13px] leading-[19px] text-muted-foreground">
-          默认走系统链路；只有手动选顶部/底部才走原生单麦。
-        </p>
-      </div>
-
-      <div className="px-4 py-3">
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="m-0 text-[15px] leading-[21px] text-foreground">

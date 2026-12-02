@@ -161,6 +161,8 @@ describe("英语角列表页", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "去设置" }));
     expect(useUiStore.getState().view).toBe("settings");
+    // 英语角的「去设置」直接落到百炼 Key 三级页，返回键会沿层级回到设置首页。
+    expect(useUiStore.getState().settingsRoute).toBe("bailian-key");
   });
 
   it("点条目进详情，返回键先回列表，再交还给 App", async () => {

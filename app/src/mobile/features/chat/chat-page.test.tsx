@@ -65,11 +65,13 @@ describe("ChatPage 顶部连接 chip", () => {
     expect(screen.getByLabelText("消息内容")).not.toBeDisabled();
   });
 
-  it("返回按钮回宠物页", () => {
+  it("返回按钮回设置（消息通道从设置进入，层级保持）", () => {
+    useUiStore.setState({ settingsRoute: "about" });
     render(<ChatPage />);
 
-    fireEvent.click(screen.getByRole("button", { name: "返回宠物" }));
-    expect(useUiStore.getState().view).toBe("pet");
+    fireEvent.click(screen.getByRole("button", { name: "返回设置" }));
+    expect(useUiStore.getState().view).toBe("settings");
+    expect(useUiStore.getState().settingsRoute).toBe("about");
   });
 });
 

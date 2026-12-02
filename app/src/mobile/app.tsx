@@ -15,7 +15,7 @@ import { PetPage } from "@/mobile/features/pet/pet-page";
 import { usePetStore } from "@/mobile/features/pet/pet-store";
 import { useKeepAwake } from "@/mobile/features/pet/use-keep-awake";
 import { useSessionStore } from "@/mobile/features/sessions/session-store";
-import { MorePage } from "@/mobile/features/settings/more-page";
+import { SettingsPage } from "@/mobile/features/settings/settings-page";
 import { UsagePage } from "@/mobile/features/usage/usage-page";
 import { useMobileUsageStore } from "@/mobile/features/usage/usage-store";
 import { WordsPage } from "@/mobile/features/words/words-page";
@@ -173,7 +173,8 @@ export function MobileApp() {
   }, []);
 
   // App 启动时注册唯一的返回键监听；页面内弹层/确认态先由返回栈消费。
-  // 返回层级：scan → 上一页；settings/chat/usage/asking/memo/words → pet；offline → 上一页；
+  // 返回层级：scan → 上一页；设置内逐级回退（由返回栈先消费，见 SettingsPage）；
+  // chat（消息通道）→ 设置；usage/asking/memo/words → pet；offline → 上一页；
   // 根页面 pet 走「再按一次退出」。
   const onSystemBack = useCallback(() => {
     if (micBusyNow()) return;
@@ -192,8 +193,11 @@ export function MobileApp() {
 
     if (ui.view !== "pet") {
       switch (ui.view) {
-        case "settings":
         case "chat":
+          // 消息通道只从「设置 › 数据与关于」进入：返回回到设置，层级保持不变。
+          ui.setView("settings");
+          break;
+        case "settings":
         case "asking":
         case "usage":
         case "memo":
@@ -396,7 +400,7 @@ export function MobileApp() {
   return (
     <>
       {view === "pet" && <PetPage />}
-      {view === "settings" && <MorePage />}
+      {view === "settings" && <SettingsPage />}
       {view === "memo" && <MemoPage />}
       {view === "words" && <WordsPage />}
       {view === "usage" && <UsagePage />}

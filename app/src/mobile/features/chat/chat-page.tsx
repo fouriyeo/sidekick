@@ -47,8 +47,8 @@ export function ChatPage() {
       <PageHeader
         title="消息"
         sub="局域网直连"
-        onBack={() => setView("pet")}
-        backLabel="返回宠物"
+        onBack={() => setView("settings")}
+        backLabel="返回设置"
         right={<SignalBars level={connection.level} tone={connection.tone} />}
       />
 

@@ -2,7 +2,7 @@
    干净版手机端令牌（v16）
    ----------------------------------------------------------------------------
    只挂在手机入口的 `.mobile-clean` 上，不影响桌面端。
-   浅色：近白底 + 白卡 + 一个薄荷 tint；深色：近黑底 + 深灰卡 + 亮薄荷。
+   浅色：近白底（#fcfcfc，中性无色偏，D150）+ 白卡 + 一个薄荷 tint；深色：近黑底 + 深灰卡 + 亮薄荷。
    字体：Android OEM 的 OPPO Sans（OPlusSans 3.1）Regular 字形偏宽、笔画偏厚，
    16/400 会显「老年机」；手机端改用随包 HarmonyOS Sans SC Regular（鸿蒙字体，
    华为，免费商用），字重统一 400，标题 15，正文 13，只靠字号/颜色分层。
@@ -20,7 +20,7 @@
   font-family:
     "HarmonyOS Sans SC", system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC",
     "Helvetica Neue", sans-serif;
-  --background: #f7f8f8;
+  --background: #fcfcfc;
   --foreground: #1c1c1e;
   --card: #ffffff;
   --card-foreground: #1c1c1e;
@@ -54,7 +54,7 @@
   --chart-4: #b3483a;
   --chart-5: #1d7a4f;
 
-  --pet-bg: #f7f8f8;
+  --pet-bg: #fcfcfc;
   --pet-surface: #ffffff;
   --pet-surface-2: #f2f2f7;
   --pet-input: #c7c7cc;
@@ -409,11 +409,14 @@ html[data-theme="dark"] .mobile-clean .ms-feed {
   will-change: left, width;
 }
 
-/* 只有测量稳定后才允许过渡，否则首帧会从 left:0 滑进来 */
+/* 只有测量稳定后才允许过渡，否则首帧会从 left:0 滑进来；
+   换行的分段（选项多于一行）切行时 top / height 也要一起滑。 */
 .mobile-clean .seg-thumb-anim {
   transition:
     left 380ms cubic-bezier(0.34, 1.62, 0.64, 1),
-    width 380ms cubic-bezier(0.34, 1.62, 0.64, 1);
+    width 380ms cubic-bezier(0.34, 1.62, 0.64, 1),
+    top 380ms cubic-bezier(0.34, 1.62, 0.64, 1),
+    height 380ms cubic-bezier(0.34, 1.62, 0.64, 1);
 }
 
 /* 用量页的下划线 tab：下划线两边滑动 */
@@ -494,4 +497,26 @@ html[data-theme="dark"] .mobile-clean .ms-feed {
 /* 卡片的展开/收起（会话卡等）：max-height 之外再加一层缓动，避免到底时硬停 */
 .mobile-clean .ms-feed {
   transition: max-height 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 设置的二、三级页进入（D151）：右侧 16px 推入 + 淡入，只动 transform / opacity。 */
+@keyframes settings-sub-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mobile-clean .settings-sub-in {
+  animation: settings-sub-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-clean .settings-sub-in {
+    animation: none;
+  }
 }

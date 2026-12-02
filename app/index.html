@@ -6,6 +6,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Sidekick</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      /* 手机浅色首屏：body 默认吃桌面浅色 --background（#e7efed，青灰）；手机页要等动态 chunk 挂载后才有 .mobile-clean。
+         首屏脚本在手机入口打上 data-platform="mobile"，这里把 body 刷成手机浅色底（与 clean.css 的 --background 一致）。
+         深色不动；桌面不带这个属性，不受影响。 */
+      html[data-platform="mobile"]:not(.dark) body {
+        background: #fcfcfc;
+      }
+    </style>
     <script>
       // 首屏防闪：在 CSS/React 之前确定主题；key 必须与 shared/lib/theme.ts 一致。
       // 默认跟随系统：缺失/非法值一律按 system 解析（D76）。
@@ -22,6 +30,11 @@
           root.dataset.theme = light ? "light" : "dark";
           root.classList.toggle("dark", !light);
           root.style.colorScheme = light ? "light" : "dark";
+          // 手机入口（Android WebView，或浏览器 dev 的 ?role=mobile）：首屏即打上平台标记，供上面的 <style> 使用。
+          var mobile =
+            /Android/i.test(navigator.userAgent) ||
+            new URLSearchParams(window.location.search).get("role") === "mobile";
+          if (mobile) root.dataset.platform = "mobile";
         } catch (error) {
           /* localStorage 被禁用时保持默认深色 */
         }
