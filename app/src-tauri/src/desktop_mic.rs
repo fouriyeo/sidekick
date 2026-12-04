@@ -1,4 +1,5 @@
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -172,6 +173,11 @@ pub fn post_key(keycode: u16, command: bool) -> bool {
     }
 }
 
+/// 只有"真的粘贴进了目标窗口"才清剪贴板。
+pub fn clears_clipboard(outcome: &str) -> bool {
+    outcome == "inserted"
+}
+
 fn paste_cmd_v() -> bool {
     post_key(9, true)
 }
@@ -180,7 +186,7 @@ fn paste_cmd_v() -> bool {
 ///
 /// 本机转写与云端转写共用这一条路径，保证“云端失败回退本机”时不会出现两套插入逻辑。
 pub fn insert_transcript(
-    clipboard: &ClipboardManager,
+    clipboard: &Arc<ClipboardManager>,
     text: &str,
     truncated: bool,
     expected_app: Option<&FrontApp>,
@@ -216,6 +222,20 @@ pub fn insert_transcript(
         "[mic] insert outcome={outcome} reason={} same_app={same_app} secure={secure} trusted={trusted}",
         reason.unwrap_or("ok")
     );
+
+    // 真正粘贴进目标窗口之后，把系统剪贴板清掉；只复制没粘贴（密码框/焦点变了/
+    // 辅助功能没开/粘贴失败）时保留，那是用户唯一能拿到文字的地方。
+    if clears_clipboard(outcome) {
+        // 目标应用是异步读剪贴板的，合成 Cmd+V 之后立刻清会和粘贴抢时序，
+        // 表现就是"偶尔粘出空"。等 250ms 再清，粘贴早就读完了。
+        let clipboard = clipboard.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(250));
+            if let Err(error) = clipboard.clear_system_text() {
+                eprintln!("[mic] clear clipboard failed: {error}");
+            }
+        });
+    }
 
     Ok(MicInsertResult {
         outcome,
@@ -359,5 +379,15 @@ mod tests {
             app.name.is_some() || app.bundle_id.is_some(),
             "解析结果两个字段都空: {text:?}"
         );
+    }
+
+    #[test]
+    fn clears_clipboard_only_after_real_paste() {
+        // 粘贴真的落进去了，才清剪贴板。
+        assert!(clears_clipboard("inserted"));
+        // 只复制没粘贴的几种情况都要保留——那是用户唯一能拿到文字的入口。
+        assert!(!clears_clipboard("copied"));
+        assert!(!clears_clipboard("failed"));
+        assert!(!clears_clipboard(""));
     }
 }

@@ -143,6 +143,15 @@ impl ClipboardManager {
         Ok(())
     }
 
+    /// 清空系统剪贴板，但**保留历史记录**。
+    ///
+    /// 用在语音已经自动粘贴进目标窗口之后：文字已经落到输入框，
+    /// 没有理由让它继续留在系统剪贴板里（也不该占着下一次 ⌘V）。
+    /// 写空串走 `write_text`，它会把空串塞进 `skip_next`，watcher 读到空内容直接跳过。
+    pub fn clear_system_text(&self) -> Result<(), String> {
+        self.write_text("")
+    }
+
     /// 写入系统剪贴板（供自动粘贴），同时把这条文本按 `kind` 记入历史。
     ///
     /// `write_text` 会设置 `skip_next`，剪贴板 watcher 看到同一段文本会跳过，
