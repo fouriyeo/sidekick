@@ -10,6 +10,55 @@
 //! 避免提示文案散落在状态机里。视觉保持 D133 的 300×40 单行胶囊，错误原因用
 //! 标题后的短句承载，放不下就省略——不再为了第二行把条子撑大。
 
+/// 屏幕几何矩形（Cocoa 逻辑坐标系：左下角原点，Y 向上）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ScreenRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+impl ScreenRect {
+    fn contains_half_open(self, px: f64, py: f64) -> bool {
+        self.w > 0.0
+            && self.h > 0.0
+            && px >= self.x
+            && px < self.x + self.w
+            && py >= self.y
+            && py < self.y + self.h
+    }
+
+    fn contains_closed(self, px: f64, py: f64) -> bool {
+        self.w > 0.0
+            && self.h > 0.0
+            && px >= self.x
+            && px <= self.x + self.w
+            && py >= self.y
+            && py <= self.y + self.h
+    }
+}
+
+/// 根据鼠标全局坐标选中所在屏幕索引：先半开区间防邻接边界重叠，未命中再用闭区间兜底边缘像素。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn pick_screen_index(frames: &[ScreenRect], mouse: (f64, f64)) -> Option<usize> {
+    let (mx, my) = mouse;
+    frames
+        .iter()
+        .position(|rect| rect.contains_half_open(mx, my))
+        .or_else(|| frames.iter().position(|rect| rect.contains_closed(mx, my)))
+}
+
+/// 基于屏幕 `visibleFrame`（已扣掉菜单栏与刘海）计算顶部居中悬浮窗左下角坐标。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn panel_origin(visible: ScreenRect, width: f64, height: f64, top_gap: f64) -> (f64, f64) {
+    let max_x = (visible.x + visible.w - width).max(visible.x);
+    let max_y = (visible.y + visible.h - height).max(visible.y);
+    let x = (visible.x + (visible.w - width) / 2.0).clamp(visible.x, max_x);
+    let y = (visible.y + visible.h - height - top_gap).clamp(visible.y, max_y);
+    (x, y)
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use std::cell::RefCell;
@@ -18,19 +67,31 @@ mod imp {
 
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
-    use objc2_app_kit::{NSColor, NSPanel, NSView, NSWindowCollectionBehavior, NSWindowStyleMask};
+    use objc2_app_kit::{
+        NSColor, NSEvent, NSPanel, NSScreen, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+    };
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
     use serde_json::json;
     use tauri::AppHandle;
 
+    use super::{ScreenRect, panel_origin, pick_screen_index};
+
     const W: f64 = 300.0;
     const H: f64 = 40.0;
-    /// 距屏幕上沿的逻辑像素（让开 macOS 菜单栏）。
-    const TOP: f64 = 44.0;
+    /// 距屏幕 `visibleFrame` 上沿的逻辑像素（`visibleFrame` 已自动避开各屏菜单栏与刘海）。
+    const VISIBLE_TOP_GAP: f64 = 12.0;
 
     /// 每次状态变化自增；延迟收起只收自己那一代，避免新状态被旧定时器收走。
     static GENERATION: AtomicU64 = AtomicU64::new(0);
+    /// 记录进入 `hide_later` 收尾滞留时的代号；滞留期内再次触发新语音时据此重算所在屏幕。
+    static LINGER_GEN: AtomicU64 = AtomicU64::new(0);
+
+    enum RunMode {
+        Show { generation: u64 },
+        Retry,
+        Level,
+    }
 
     /// 设计稿 A（胶囊）：与手机端 `voice-waveform.tsx` 同一套逻辑——
     /// 24 根柱子、历史向右滚动、居中伸缩、50ms 采样。
@@ -157,21 +218,48 @@ mod imp {
         (panel, webview)
     }
 
-    fn place(panel: &NSPanel) {
-        let origin = MainThreadMarker::new()
-            .and_then(|mtm| objc2_app_kit::NSScreen::mainScreen(mtm))
-            .map_or(NSPoint::new(0.0, 0.0), |screen| {
+    fn target_screen(mtm: MainThreadMarker) -> Option<Retained<NSScreen>> {
+        let screens = NSScreen::screens(mtm).to_vec();
+        let frames: Vec<ScreenRect> = screens
+            .iter()
+            .map(|screen| {
                 let frame = screen.frame();
-                NSPoint::new(
-                    frame.origin.x + (frame.size.width - W) / 2.0,
-                    frame.origin.y + frame.size.height - H - TOP,
-                )
-            });
+                ScreenRect {
+                    x: frame.origin.x,
+                    y: frame.origin.y,
+                    w: frame.size.width,
+                    h: frame.size.height,
+                }
+            })
+            .collect();
+        let mouse = NSEvent::mouseLocation();
+        if let Some(index) = pick_screen_index(&frames, (mouse.x, mouse.y)) {
+            return screens.into_iter().nth(index);
+        }
+        NSScreen::mainScreen(mtm).or_else(|| screens.into_iter().next())
+    }
+
+    fn place(panel: &NSPanel, mtm: MainThreadMarker) {
+        let origin = target_screen(mtm).map_or(NSPoint::new(0.0, 0.0), |screen| {
+            let vf = screen.visibleFrame();
+            let (x, y) = panel_origin(
+                ScreenRect {
+                    x: vf.origin.x,
+                    y: vf.origin.y,
+                    w: vf.size.width,
+                    h: vf.size.height,
+                },
+                W,
+                H,
+                VISIBLE_TOP_GAP,
+            );
+            NSPoint::new(x, y)
+        });
         panel.setFrame_display(NSRect::new(origin, NSSize::new(W, H)), true);
         panel.orderFrontRegardless();
     }
 
-    fn run(app: &AppHandle, js: String) {
+    fn run(app: &AppHandle, mode: RunMode, js: String) {
         let app = app.clone();
         let _ = app.clone().run_on_main_thread(move || {
             let Some(mtm) = MainThreadMarker::new() else {
@@ -179,13 +267,39 @@ mod imp {
             };
             PANEL.with(|slot| {
                 let mut guard = slot.borrow_mut();
-                if guard.is_none() {
-                    let (panel, view) = build(mtm);
-                    VIEW.with(|v| *v.borrow_mut() = Some(view));
-                    *guard = Some(panel);
-                }
-                if let Some(panel) = guard.as_ref() {
-                    place(panel);
+                match mode {
+                    RunMode::Show { generation } => {
+                        if guard.is_none() {
+                            let (panel, view) = build(mtm);
+                            VIEW.with(|v| *v.borrow_mut() = Some(view));
+                            *guard = Some(panel);
+                        }
+                        if let Some(panel) = guard.as_ref() {
+                            let prev_linger = LINGER_GEN.load(Ordering::SeqCst);
+                            let starting_after_linger =
+                                prev_linger != 0 && prev_linger < generation;
+                            // 仅在隐藏态弹出或上一轮收尾滞留期重新触发时按鼠标重算屏幕，同一轮过程不挪屏。
+                            if !panel.isVisible() || starting_after_linger {
+                                if starting_after_linger {
+                                    let _ = LINGER_GEN.compare_exchange(
+                                        prev_linger,
+                                        0,
+                                        Ordering::SeqCst,
+                                        Ordering::SeqCst,
+                                    );
+                                }
+                                place(panel, mtm);
+                            } else {
+                                panel.orderFrontRegardless();
+                            }
+                        }
+                    }
+                    RunMode::Retry | RunMode::Level => {
+                        let visible = guard.as_ref().is_some_and(|panel| panel.isVisible());
+                        if !visible {
+                            return;
+                        }
+                    }
                 }
                 VIEW.with(|v| {
                     if let Some(view) = v.borrow().as_ref() {
@@ -203,23 +317,22 @@ mod imp {
 
     /// 显示一条单行状态。`state`: `listening` / `wait` / `error` / `success`。
     pub fn show_status(app: &AppHandle, state: &str, text: &str) {
-        GENERATION.fetch_add(1, Ordering::SeqCst);
+        let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let js = format!(
             "window.hud && window.hud.status({}, {})",
             json!(state),
             json!(text)
         );
-        run(app, js.clone());
+        run(app, RunMode::Show { generation }, js.clone());
 
         // 首次创建 WKWebView 时 loadHTMLString 是异步的，紧接着 evaluateJavaScript
         // 可能跑在旧文档上，导致面板停在内置初始文案。150ms 后补一次同一状态；
         // generation 变了（用户又按了/状态已更新）就放弃，避免旧状态覆盖新状态。
-        let generation = GENERATION.load(Ordering::SeqCst);
         let retry_app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(150)).await;
             if GENERATION.load(Ordering::SeqCst) == generation {
-                run(&retry_app, js);
+                run(&retry_app, RunMode::Retry, js);
             }
         });
     }
@@ -228,10 +341,14 @@ mod imp {
         show_status(app, "listening", "正在听");
     }
 
-    /// 把真实电平（0–1）推给 HTML 里的波形。
+    /// 把真实电平（0–1）推给 HTML 里的波形（不重新定位，避免录音期间随鼠标跳屏）。
     pub fn set_level(app: &AppHandle, level: f32) {
         let level = level.clamp(0.0, 1.0);
-        run(app, format!("window.hud && window.hud.level({level:.3})"));
+        run(
+            app,
+            RunMode::Level,
+            format!("window.hud && window.hud.level({level:.3})"),
+        );
     }
 
     fn hide_now(app: &AppHandle) {
@@ -248,6 +365,7 @@ mod imp {
     /// 延迟收起；期间若有新状态（generation 变化）就不收。
     pub fn hide_later(app: &AppHandle, delay: Duration) {
         let generation = GENERATION.load(Ordering::SeqCst);
+        LINGER_GEN.store(generation, Ordering::SeqCst);
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(delay).await;
@@ -270,3 +388,98 @@ pub fn show_status(_app: &tauri::AppHandle, _state: &str, _text: &str) {}
 pub fn set_level(_app: &tauri::AppHandle, _level: f32) {}
 #[cfg(not(target_os = "macos"))]
 pub fn hide_later(_app: &tauri::AppHandle, _delay: std::time::Duration) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pick_screen_selects_monitor_under_mouse() {
+        let primary = ScreenRect {
+            x: 0.0,
+            y: 0.0,
+            w: 1512.0,
+            h: 982.0,
+        };
+        let right = ScreenRect {
+            x: 1512.0,
+            y: -100.0,
+            w: 2560.0,
+            h: 1440.0,
+        };
+        let left = ScreenRect {
+            x: -1920.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1080.0,
+        };
+        let top = ScreenRect {
+            x: 0.0,
+            y: 982.0,
+            w: 1920.0,
+            h: 1080.0,
+        };
+        let frames = [primary, right, left, top];
+
+        assert_eq!(pick_screen_index(&frames, (500.0, 400.0)), Some(0));
+        assert_eq!(pick_screen_index(&frames, (2000.0, 300.0)), Some(1));
+        assert_eq!(pick_screen_index(&frames, (-500.0, 500.0)), Some(2));
+        assert_eq!(pick_screen_index(&frames, (600.0, 1200.0)), Some(3));
+    }
+
+    #[test]
+    fn pick_screen_handles_shared_and_outer_edges() {
+        let primary = ScreenRect {
+            x: 0.0,
+            y: 0.0,
+            w: 1512.0,
+            h: 982.0,
+        };
+        let right = ScreenRect {
+            x: 1512.0,
+            y: 0.0,
+            w: 2560.0,
+            h: 1440.0,
+        };
+        let frames = [primary, right];
+
+        // 拼接线 x = 1512.0 优先归入右侧屏（半开区间不含主屏右边缘）。
+        assert_eq!(pick_screen_index(&frames, (1512.0, 200.0)), Some(1));
+        // 最右极值边缘像素通过闭区间兜底命中。
+        assert_eq!(pick_screen_index(&frames, (4072.0, 1440.0)), Some(1));
+        // 落在所有屏幕外返回 None。
+        assert_eq!(pick_screen_index(&frames, (5000.0, 200.0)), None);
+    }
+
+    #[test]
+    fn panel_origin_centers_below_visible_top_and_clamps() {
+        let external_visible = ScreenRect {
+            x: -1920.0,
+            y: 0.0,
+            w: 1920.0,
+            h: 1055.0,
+        };
+        let (x, y) = panel_origin(external_visible, 300.0, 40.0, 12.0);
+        assert_eq!(x, -1920.0 + (1920.0 - 300.0) / 2.0);
+        assert_eq!(y, 1055.0 - 40.0 - 12.0);
+
+        let notch_visible = ScreenRect {
+            x: 0.0,
+            y: 0.0,
+            w: 1512.0,
+            h: 944.0,
+        };
+        let (nx, ny) = panel_origin(notch_visible, 300.0, 40.0, 12.0);
+        assert_eq!(nx, (1512.0 - 300.0) / 2.0);
+        assert_eq!(ny, 944.0 - 40.0 - 12.0);
+
+        // 极端小屏安全钳位不越界。
+        let tiny = ScreenRect {
+            x: 100.0,
+            y: 200.0,
+            w: 200.0,
+            h: 30.0,
+        };
+        assert_eq!(panel_origin(tiny, 300.0, 40.0, 12.0), (100.0, 200.0));
+    }
+}

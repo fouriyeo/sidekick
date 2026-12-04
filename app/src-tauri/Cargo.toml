@@ -89,6 +89,7 @@ objc2-app-kit = { version = "0.3", features = [
   # NSEvent：全局快捷键靠它旁听键盘（裸修饰键双击），必须是运行时依赖。
   "NSEvent",
   "NSResponder",
+  "NSScreen",
   "NSWindow",
   "NSView",
   "NSVisualEffectView",

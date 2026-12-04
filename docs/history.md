@@ -186,3 +186,9 @@
   - 会话解耦与原生采集：抽离 `mic_session.rs`（`SessionOwner::{Remote, Local}` 共用单会话锁/看门狗/百炼/落字/记账）；新增 `Info.plist`（`NSMicrophoneUsageDescription`）与 `desktop_audio.rs`（直调 macOS CoreAudio/AudioQueue/AVFoundation，零新增 Rust crate，含 `TransportType` 分类、`emic` 3.5mm 外接识别、热插拔监听、16kHz PCM16 采集与安全停机）。
   - 路由器与界面：新增 `mic_router.rs`、`mic-routing-store.ts`、`mic-routing-panel.tsx`；改造 `hotkey.rs`、`mic_remote.rs`、`desktop_server.rs`、`mic_hud.rs`、`voice-settings.tsx`、`flow-hero.tsx`、`hotkey-card.tsx`；顶部 HUD 录音态直接展示短来源名。
 - 证据：Rust `cargo test --lib` 全量通过；前端 `pnpm typecheck && pnpm lint && pnpm test && pnpm build`、`check-docs`、`check-boundaries` 全部通过；macOS 真机权限弹窗、耳机热插拔、手机切后台 0ms 降级待人工实测验收。
+
+## 2026-12-04 · 语音顶部状态条适配多显示器鼠标定位
+
+- 目标：解决多显示器下鼠标在外接屏、顶部录音胶囊仍固定弹在笔记本主屏的问题，并消除波形刷新导致中途跳屏的风险。
+- 改动：`app/src-tauri/Cargo.toml` 为 `objc2-app-kit` 开启 `NSScreen` 特性；`app/src-tauri/src/mic_panel.rs` 新增 `pick_screen_index`（先半开后闭区间防邻接边重叠）与 `panel_origin`，改用 `NSEvent::mouseLocation()` 匹配 `NSScreen::screens()` 选屏并基于 `visibleFrame()` 统一顶距 `12pt`；拆出 `Show / Retry / Level` 运行模式并以 `LINGER_GEN < generation` 隔离滞留期重按，使录音波形与同轮状态切换锁定原屏。
+- 证据：`cargo test --lib` 288 passed（含 `mic_panel::tests` 新增的 3 项多屏布局与边界钳位单测）；`pnpm typecheck / lint / test / build`、`check-docs`、`check-boundaries` 全部通过，桌面端 `tauri dev` 实测确认后纳入发布打包。
