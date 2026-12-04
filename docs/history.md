@@ -192,3 +192,11 @@
 - 目标：解决多显示器下鼠标在外接屏、顶部录音胶囊仍固定弹在笔记本主屏的问题，并消除波形刷新导致中途跳屏的风险。
 - 改动：`app/src-tauri/Cargo.toml` 为 `objc2-app-kit` 开启 `NSScreen` 特性；`app/src-tauri/src/mic_panel.rs` 新增 `pick_screen_index`（先半开后闭区间防邻接边重叠）与 `panel_origin`，改用 `NSEvent::mouseLocation()` 匹配 `NSScreen::screens()` 选屏并基于 `visibleFrame()` 统一顶距 `12pt`；拆出 `Show / Retry / Level` 运行模式并以 `LINGER_GEN < generation` 隔离滞留期重按，使录音波形与同轮状态切换锁定原屏。
 - 证据：`cargo test --lib` 288 passed（含 `mic_panel::tests` 新增的 3 项多屏布局与边界钳位单测）；`pnpm typecheck / lint / test / build`、`check-docs`、`check-boundaries` 全部通过，桌面端 `tauri dev` 实测确认后纳入发布打包。
+
+## 2026-12-04 · 安装 v2026.12.02 release 包（桌面 + 真机）
+
+- 目标：把 12-02 的发布包装到本机，顺带补掉上一节的两条遗留项（真机装 release 包、桌面 `/download/apk` 内嵌包哈希比对）。
+- 桌面：挂载 `release/Sidekick-macOS.dmg`，旧包先移到 `~/Downloads/Sidekick-2026-12-01.app` 备份，再 `ditto` 到 `/Applications/Sidekick.app`。签名 `Sidekick Dev`（2026-12-02 09:39:35），`codesign --verify --deep --strict` 通过；`spctl` 因未公证被拒，但本地安装不带 quarantine，正常启动，HTTP 服务在 47810 监听。
+- 内嵌 APK：对运行中的桌面端 `GET /download/apk` 取到 16620114 字节，sha256 `f91d8dbc…`，与 `release/Sidekick-Android.apk` 及 GitHub release asset 三处一致 → status 里那条待验项关闭。
+- 真机（RMX3370 / Android 13，无线调试）：先 `adb install -r` 确认 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，卸载 debug 版（数据清空）后装 release APK（v3 签名 `686f0097`），启动进程存活、无 FATAL 日志；截图 `artifacts/device-qa/release-20261202-firstlaunch.png`（不入库）。配对端口 42113 与连接端口 41411 不同，踩坑记入 [pitfalls §12](engineering/pitfalls.md)。
+- 待办：真机是全新安装、数据为空，需重新扫桌面二维码配对（桌面设置 → 手机连接）；`/Applications` 里仍是未公证的 Dev 签名版，正式签名/公证未做。

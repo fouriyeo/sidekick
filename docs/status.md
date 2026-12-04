@@ -24,7 +24,7 @@
 | 剪贴板历史：搜索 / 置顶 / 隐私过滤 / 暂停，最多保留 10–200 可配 | ✅ 真机已验证 | [engineering/clipboard-manager.md](./engineering/clipboard-manager.md) |
 | AI 联动（DSH hook v3）：会话状态与粗粒度工具类别推手机、一键唤起 DSH | 🚧 代码完成（真机/隐私验收待） | [prd/hook/INDEX.md](./prd/hook/INDEX.md) · [engineering/dsh-hook.md](./engineering/dsh-hook.md) |
 | 宠物：BoopFace 皮肤 201 + 12 个动作（四态 + 录音/连接/会话/问候）+ 状态机/存档 + 屏幕常亮 + 触感 | 🚧 代码完成（真机首轮通过，30 分钟 soak 与动作逐项待补） | [prd/pet/INDEX.md](./prd/pet/INDEX.md) · [engineering/pet-runtime.md](./engineering/pet-runtime.md) |
-| 发布打包：固定文件名 dmg + 本地密钥签名 APK；`release/` 不入库（D125），分发走 GitHub Releases | ✅ 脚本可用（正式签名/公证未做） | [release/README.md](../release/README.md) · [decisions.md](./decisions.md)（D63/D125） |
+| 发布打包：固定文件名 dmg + 本地密钥签名 APK；`release/` 不入库（D125），分发走 GitHub Releases | ✅ 脚本可用；v2026.12.02 桌面包与 release APK 已装本机（桌面 Dev 签名、`/download/apk` 内嵌包哈希一致）；正式签名/公证未做 | [release/README.md](../release/README.md) · [decisions.md](./decisions.md)（D63/D125） |
 
 ## 2. 待验收（真机 / 目检 / 回归）
 
