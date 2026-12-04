@@ -2,6 +2,8 @@
 export const MAX_KEYWORDS = 2_000;
 export const MAX_WORD_CHARS = 15;
 export const MAX_ASCII_SEGMENTS = 7;
+/** 官方限制：input.context 每轮文本 ≤400 字符。 */
+export const MAX_CONTEXT_CHARS = 400;
 
 export type KeywordValidation = {
   ok: boolean;
@@ -48,4 +50,12 @@ export function validateKeywords(keywords: readonly string[]): KeywordValidation
     if (problem) errors.push(`第 ${index + 1} 个：${problem}`);
   });
   return { ok: errors.length === 0, errors };
+}
+
+/** 上下文长度校验；返回错误文案或 null。 */
+export function contextError(text: string): string | null {
+  const chars = Array.from(text.trim()).length;
+  return chars > MAX_CONTEXT_CHARS
+    ? `上下文最多 ${MAX_CONTEXT_CHARS} 个字符（当前 ${chars}）`
+    : null;
 }

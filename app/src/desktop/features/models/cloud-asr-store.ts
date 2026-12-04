@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { MAX_CONTEXT_CHARS } from "@/desktop/features/models/keywords";
 import {
   type CloudAsrConfig,
   type CloudAsrStatus,
@@ -31,10 +32,16 @@ export type CloudDraft = {
   maxSentenceSilenceMs: number;
   consent: boolean;
   apiKey: string;
+  context: string;
 };
 
-export type CloudField = "endpoint" | "model" | "apiKey" | "maxSentenceSilenceMs" | "consent";
-
+export type CloudField =
+  | "endpoint"
+  | "model"
+  | "apiKey"
+  | "maxSentenceSilenceMs"
+  | "consent"
+  | "context";
 export type CloudFieldErrors = Partial<Record<CloudField, string>>;
 
 export type CloudValidation = {
@@ -59,6 +66,7 @@ type CloudState = {
   runTest: () => Promise<void>;
   clearKey: () => Promise<void>;
   saveKeywords: (keywords: string[]) => Promise<CloudAsrStatus>;
+  saveContext: (context: string) => Promise<CloudAsrStatus>;
   clearMessages: () => void;
   reset: () => void;
 };
@@ -158,6 +166,11 @@ export function validateCloudDraft(
     fieldErrors.apiKey = "请填写百炼 API Key";
   }
 
+  const contextChars = Array.from(draft.context.trim()).length;
+  if (contextChars > MAX_CONTEXT_CHARS) {
+    fieldErrors.context = `上下文最多 ${MAX_CONTEXT_CHARS} 个字符（当前 ${contextChars}）`;
+  }
+
   if (Object.keys(fieldErrors).length > 0) {
     return { config: null, fieldErrors };
   }
@@ -172,6 +185,7 @@ export function validateCloudDraft(
       maxSentenceSilenceMs: silence,
       heartbeat: status?.config.heartbeat ?? true,
       vocabulary: status?.config.vocabulary ?? [],
+      context: draft.context.trim(),
     },
     fieldErrors: {},
   };
@@ -187,6 +201,7 @@ export function draftFromStatus(status: CloudAsrStatus): CloudDraft {
     maxSentenceSilenceMs: status.config.maxSentenceSilenceMs,
     consent: status.consent,
     apiKey: "",
+    context: status.config.context ?? "",
   };
 }
 
@@ -326,6 +341,20 @@ export const useCloudAsrStore = create<CloudState>((set, get) => ({
       draft: draft ?? draftFromStatus(saved),
       error: null,
     });
+    return saved;
+  },
+
+  saveContext: async (context) => {
+    const { status } = get();
+    if (!status) throw new Error("配置未加载");
+    const saved = await saveCloudAsr({
+      config: { ...status.config, context },
+      consent: status.consent,
+      apiKey: null,
+      clearKey: false,
+    });
+    const { draft } = get();
+    set({ status: saved, draft: draft ?? draftFromStatus(saved), error: null });
     return saved;
   },
 

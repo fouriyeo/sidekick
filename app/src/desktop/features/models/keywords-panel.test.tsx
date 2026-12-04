@@ -30,12 +30,13 @@ const STATUS: CloudAsrStatus = {
     maxSentenceSilenceMs: 800,
     heartbeat: true,
     vocabulary: ["异步", "剪贴板"],
+    context: "",
   },
 };
 
-async function renderKeywordsPanel() {
+async function renderPanel() {
   render(<KeywordsPanel />);
-  await screen.findByLabelText("第 1 个关键词");
+  await screen.findByText("异步");
 }
 
 beforeEach(async () => {
@@ -43,7 +44,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   tauri.getCloudAsrStatus.mockResolvedValue(STATUS);
   tauri.saveCloudKeywords.mockResolvedValue(STATUS);
-  // 面板只读 store，配置由所在页面加载；测试里先手动读一次。
+  tauri.saveCloudAsr.mockResolvedValue(STATUS);
   await useCloudAsrStore.getState().load();
 });
 
@@ -52,63 +53,57 @@ afterEach(() => {
   useCloudAsrStore.getState().reset();
 });
 
-describe("KeywordsPanel 关键词", () => {
-  it("一行一个词，显示数量与已有关键词", async () => {
-    await renderKeywordsPanel();
-
-    expect(screen.getByRole("heading", { name: "关键词", level: 2 })).toBeInTheDocument();
+describe("KeywordsPanel 专有名词", () => {
+  it("chips 展示已有热词与数量", async () => {
+    await renderPanel();
+    expect(screen.getByRole("heading", { name: "专有名词", level: 2 })).toBeInTheDocument();
+    expect(screen.getByText("剪贴板")).toBeInTheDocument();
     expect(screen.getByText("2 / 2000")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "保存" })).toBeInTheDocument();
-    expect(screen.getByLabelText("第 1 个关键词")).toHaveValue("异步");
-    expect(screen.getByLabelText("第 2 个关键词")).toHaveValue("剪贴板");
+    expect(screen.getByLabelText("删除 异步")).toBeInTheDocument();
   });
 
-  it("点加号加一行，保存时提交整份列表", async () => {
-    await renderKeywordsPanel();
+  it("回车加词后保存整份列表与补充说明", async () => {
+    await renderPanel();
+    const input = screen.getByLabelText("添加专有名词");
+    fireEvent.change(input, { target: { value: "新词" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.getByText("新词")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "加一行" }));
-    fireEvent.change(await screen.findByLabelText("第 3 个关键词"), {
-      target: { value: "函数" },
-    });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-
     await waitFor(() => expect(tauri.saveCloudKeywords).toHaveBeenCalledTimes(1));
-    expect(tauri.saveCloudKeywords).toHaveBeenCalledWith(["异步", "剪贴板", "函数"]);
-    expect(await screen.findByText("已保存")).toBeInTheDocument();
+    expect(tauri.saveCloudKeywords).toHaveBeenCalledWith(["异步", "剪贴板", "新词"]);
+    expect(tauri.saveCloudAsr).toHaveBeenCalledWith(
+      expect.objectContaining({ config: expect.objectContaining({ context: "" }) }),
+    );
   });
 
-  it("去空行与重复词后再保存", async () => {
-    await renderKeywordsPanel();
+  it("删除 chip 后保存剩余热词", async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByLabelText("删除 异步"));
+    expect(screen.queryByText("异步")).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("第 1 个关键词"), { target: { value: " 异步 " } });
-    fireEvent.change(screen.getByLabelText("第 2 个关键词"), { target: { value: "异步" } });
-    fireEvent.click(screen.getByRole("button", { name: "加一行" }));
-    fireEvent.change(await screen.findByLabelText("第 3 个关键词"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-
-    await waitFor(() => expect(tauri.saveCloudKeywords).toHaveBeenCalledTimes(1));
-    expect(tauri.saveCloudKeywords).toHaveBeenCalledWith(["异步"]);
+    await waitFor(() => expect(tauri.saveCloudKeywords).toHaveBeenCalledWith(["剪贴板"]));
   });
 
-  it("删除一行后保存剩余关键词", async () => {
-    await renderKeywordsPanel();
-
-    fireEvent.click(screen.getByRole("button", { name: "删除第 1 行" }));
+  it("超长热词保存被拒", async () => {
+    await renderPanel();
+    const input = screen.getByLabelText("添加专有名词");
+    fireEvent.change(input, { target: { value: "一二三四五六七八九十一二三四五六" } });
+    fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-
-    await waitFor(() => expect(tauri.saveCloudKeywords).toHaveBeenCalledTimes(1));
-    expect(tauri.saveCloudKeywords).toHaveBeenCalledWith(["剪贴板"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent("太长");
+    expect(tauri.saveCloudKeywords).not.toHaveBeenCalled();
   });
 
-  it("超长中文阻止保存并给出行号", async () => {
-    await renderKeywordsPanel();
-
-    fireEvent.change(screen.getByLabelText("第 1 个关键词"), {
-      target: { value: "一二三四五六七八九十一二三四五六" },
-    });
+  it("补充说明默认收起，展开后可编辑且超长拒绝", async () => {
+    await renderPanel();
+    expect(screen.queryByLabelText("补充说明")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /补充说明/ }));
+    const box = await screen.findByLabelText("补充说明");
+    fireEvent.change(box, { target: { value: "a".repeat(401) } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
-
-    expect(await screen.findByText(/第 1 个：.*太长/)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("400");
     expect(tauri.saveCloudKeywords).not.toHaveBeenCalled();
   });
 });

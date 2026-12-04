@@ -83,6 +83,8 @@ export type CloudAsrConfig = {
   heartbeat: boolean;
   /** 关键词列表（一行一个词）；录音时作为即时热词发送。 */
   vocabulary: string[];
+  /** 上下文增强文本（run-task input.context）；空表示不携带。 */
+  context: string;
 };
 
 export type CloudAsrStatus = {
@@ -238,6 +240,10 @@ const COMMANDS = {
   hotkeySave: "hotkey_save",
   hotkeyTestArm: "hotkey_test_arm",
   hotkeyTestDisarm: "hotkey_test_disarm",
+  micRoutingStatus: "mic_routing_status",
+  micRoutingSave: "mic_routing_save",
+  micPermissionRequest: "mic_permission_request",
+  micPermissionOpenSettings: "mic_permission_open_settings",
   sendRemoteMicAck: "send_remote_mic_ack",
   sendRemoteMicStatus: "send_remote_mic_status",
   remoteMicPrepare: "remote_mic_prepare",
@@ -305,6 +311,7 @@ const EVENTS = {
   wordChanged: "word-changed",
   hotkeyChanged: "hotkey-changed",
   hotkeyTested: "hotkey-tested",
+  micRoutingChanged: "mic-routing-changed",
   micHud: "mic-hud",
 } as const;
 
@@ -375,6 +382,7 @@ const memoChangedChannel = createEventChannel(EVENTS.memoChanged);
 const wordChangedChannel = createEventChannel(EVENTS.wordChanged);
 const hotkeyChangedChannel = createEventChannel(EVENTS.hotkeyChanged);
 const hotkeyTestedChannel = createEventChannel(EVENTS.hotkeyTested);
+const micRoutingChangedChannel = createEventChannel(EVENTS.micRoutingChanged);
 const micHudChannel = createEventChannel(EVENTS.micHud);
 
 export async function getAppRole(): Promise<AppRole> {
@@ -1066,6 +1074,95 @@ export function subscribeHotkeyChanged(handler: (status: HotkeyStatus) => void):
   });
 }
 
+// ---------------------------------------------------------------------------
+// 桌面端多来源麦克风路由（手机 / 外接耳机 / 电脑内置）
+// ---------------------------------------------------------------------------
+
+export type MicCategory = "phone" | "external" | "builtin";
+export type LocalDeviceKind = "external" | "builtin" | "virtual";
+export type MicPermission =
+  | "notDetermined"
+  | "restricted"
+  | "denied"
+  | "authorized"
+  | "unsupported";
+
+export type LocalMicDevice = {
+  uid: string;
+  name: string;
+  kind: LocalDeviceKind;
+  isDefault: boolean;
+  seenOrder: number;
+};
+
+export type MicPinnedTarget =
+  | { kind: "phone" }
+  | { kind: "local"; deviceUid: string; lastKnownName: string };
+
+export type MicRoutingConfig = {
+  mode: "auto" | "pinned";
+  priority: MicCategory[];
+  disabled: MicCategory[];
+  pinned: MicPinnedTarget | null;
+};
+
+export type MicRoutingStatus = {
+  config: MicRoutingConfig;
+  permission: MicPermission;
+  platform: string;
+  phone: {
+    connected: boolean;
+    ready: boolean;
+    standby: boolean;
+    count: number;
+  };
+  devices: LocalMicDevice[];
+  activeSummary: {
+    label: string;
+    shortLabel: string;
+    category: MicCategory | null;
+    ready: boolean;
+    reason: string | null;
+  };
+};
+
+function isMicRoutingStatus(value: unknown): value is MicRoutingStatus {
+  if (typeof value !== "object" || value === null) return false;
+  const status = value as Record<string, unknown>;
+  return (
+    typeof status.config === "object" &&
+    status.config !== null &&
+    typeof status.permission === "string" &&
+    Array.isArray(status.devices) &&
+    typeof status.activeSummary === "object" &&
+    status.activeSummary !== null
+  );
+}
+
+export function getMicRoutingStatus(): Promise<MicRoutingStatus> {
+  return invoke<MicRoutingStatus>(COMMANDS.micRoutingStatus);
+}
+
+export function saveMicRouting(config: MicRoutingConfig): Promise<MicRoutingStatus> {
+  return invoke<MicRoutingStatus>(COMMANDS.micRoutingSave, { config });
+}
+
+export function requestMicPermission(): Promise<void> {
+  return invoke<void>(COMMANDS.micPermissionRequest);
+}
+
+export function openMicPermissionSettings(): Promise<void> {
+  return invoke<void>(COMMANDS.micPermissionOpenSettings);
+}
+
+export function subscribeMicRoutingChanged(
+  handler: (status: MicRoutingStatus) => void,
+): Unsubscribe {
+  return micRoutingChangedChannel((payload) => {
+    if (isMicRoutingStatus(payload)) handler(payload);
+  });
+}
+
 function isHotkeyStatus(value: unknown): value is HotkeyStatus {
   if (typeof value !== "object" || value === null) return false;
   const status = value as Record<string, unknown>;
@@ -1086,9 +1183,13 @@ export function subscribeMicHud(handler: (payload: RemoteHudPayload) => void): U
   });
 }
 
-/** 手机：上报本机是否响应电脑遥控（连上电脑 / 开关变化时）。 */
-export function sendRemoteMicStatus(enabled: boolean, standby = false): Promise<void> {
-  return invoke<void>(COMMANDS.sendRemoteMicStatus, { enabled, standby });
+/** 手机：上报本机是否响应电脑遥控（连上电脑 / 开关 / 前后台或页面变化时）。 */
+export function sendRemoteMicStatus(
+  enabled: boolean,
+  standby = false,
+  ready = enabled,
+): Promise<void> {
+  return invoke<void>(COMMANDS.sendRemoteMicStatus, { enabled, standby, ready });
 }
 
 export type RemoteMicPrepareResult = {

@@ -23,6 +23,7 @@ function makeStatus(overrides: Partial<CloudAsrStatus> = {}): CloudAsrStatus {
       maxSentenceSilenceMs: 800,
       heartbeat: true,
       vocabulary: ["异步"],
+      context: "",
     },
     ...overrides,
   };

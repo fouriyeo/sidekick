@@ -827,3 +827,24 @@
 - 边界：只改手机端；桌面设置（D85 / D104 的 push 结构）不动。宠物存储字段与 `resetPet` 语义不变；重置的说明改为与实现一致（清心情、精力与见面记录，保留设置、连接、语音与百炼 Key）。麦克风选择仍只记偏好，不改按住说话的录音链路。
 - 代价：低频设置多一次点按才能改；三级页让导航变深，靠每页一句说明与返回键兜底。二、三级页的进入动效只动 `transform` / `opacity`，并尊重减少动效。
 - 证据：`pnpm typecheck` / `lint` 通过；`pnpm test` 116 files / 984 tests 通过（新增 `settings-page.test.tsx`、`settings-nav.test.ts`，删除 `more-page.test.tsx`，`app.test` / `chat-page.test` / `words-page.test` 同步到新层级）；`check-docs` 通过（仅 `visual.md` 300 行的老警告）、`check-boundaries` 通过。浏览器（390×844，浅色与深色九层）控制台无报错，加载后 0 / 300 / 900ms 的文档宽度都是 390。真机（RMX3370，Android 13，WebView 103，视口 360；`scripts/build-android.sh` 构建两次，第二次只改两处文案，`install-android.sh` 覆盖安装）：23 项检查全过，包括齿轮进入、各级进出、`adb shell input keyevent 4` 逐级返回回宠物、消息通道返回数据与关于、重置页返回键先收起确认、宠物页底部滚动且 `scrollWidth == innerWidth`。真机与浏览器里发现并修掉三处问题：入场位移撑宽布局视口、分段滑块换行后整块拉高、重置文案与行为不一致（见 `pitfalls.md` §18）。
+
+## D152 · 语音设置页按 ASR API 参数分组：注入=热词+input.context，无系统提示词（2026-12-03）｜生效
+
+- 决策：语音 ⌘4 页在关键词之外新增「上下文」（`bailian.context` ≤400 字符，run-task `input.context` 单条 user/input_text）与「请求预览」（只读真实 run-task 载荷、可复制、注明音频走二进制帧）；页面不出现系统提示词与 LLM 整理。
+- 原因：Qwen-Audio-ASR-Streaming 的 run-task 只有 audio + parameters + input.context，无 system/messages 字段；"改写规则类系统提示词"对纯 ASR 无效。上下文增强是接口真实支持的注入文本通道，与热词互补提升专有词识别。
+- 边界：本期不加 LLM 整理层；context 仅单条 user/input_text、≤400 字符、空不传；不暴露 vocabulary_id / special_word_filter / multi_threshold_mode_enabled / speech_noise_threshold；热词权重维持 4。
+- 证据：`cargo test --lib` 273 通过（新增 context payload / 校验测试）；tsc / biome 干净；vitest 118 files / 989 tests 通过（新增 context-panel / request-preview-panel 测试，voice-page / voice-settings 同步新分段）；check-docs / check-boundaries 通过。补装 boopface 消除既有移动端安装缺口。
+
+## D153 · 语音页产品重设计：因果主卡 + 唯一热词调节杆 + 折叠次要；补充说明 UI 移除（2026-12-03）｜生效
+
+- 决策：语音 ⌘4 页改为「一次语音输入」因果主卡（你说话→带上专有名词→转写文字）+「查看原始请求」披露口；「专有名词」卡内热词以 chips 增删 + 「补充说明·可选」折叠块（默认收起、空不传）；连接/模型、键盘遥控、手机备忘录、语音用量折叠为单行、展开才渲染（页内不 push）。
+- 原因：旧版 7 个平铺分组是配置墙、无焦点；run-task JSON 直曝是开发者视角；「上下文/场景背景」命名让用户误以为要写背景提示词。产品只回答"怎么让识别更懂你"，日常只填热词。
+- 边界：补充说明 = run-task input.context（单条 user/input_text、≤400 字符、空不传），UI 为卡内可选折叠块；热词权重 4 不变；不新增 LLM 层、无系统提示词。
+- 证据：tsc / biome 干净；vitest 118 files / 988 tests 通过（新增 flow-hero / collapsed-section 测试，voice-page / voice-settings 同步新 IA）；check-docs / check-boundaries 通过；真实应用截图见 artifacts/design/shots。
+
+## D154 · 桌面快捷键多来源麦克风路由（手机 / 外接耳机 / 电脑内置）+ macOS 原生采集零新依赖（2026-12-04）｜生效
+
+- 决策：桌面全局快捷键语音输入升级为多来源麦克风路由器（`mic_router.rs` + `mic_session.rs` + `desktop_audio.rs`）。支持两种模式：① **自动优先**：按 `手机 > 外接耳机与麦 > 电脑内置` 3 类桶排序（支持上下调序与单类开关），蓝牙并入外接类，CoreAudio `Virtual` / `Aggregate` / `ContinuityCapture` 设备自动跳过，同桶多外接取系统默认或最近接入；② **固定设备**：锁定手机或具体电脑麦（含折叠展开后的虚拟设备），不可用时不静默切麦。手机通过 `mic.remote.status` 实时上报 `ready = enabled && (standby || 前台宠物页)`，桌面 0ms 跳过未就绪手机并处理极短后台拒单竞态回退；手机手按胶囊仍直录手机，与桌面共用单会话锁。
+- 原因：此前快捷键只能遥控手机，手机不在或锁屏未待命时电脑无法独立语音输入；同时为遵守 [dependency-policy.md](./dependency-policy.md) 原生优先原则，macOS 本地枚举、热插拔监听、权限与 16kHz PCM16 采集全部直调系统 `CoreAudio` / `AudioToolbox` (`AudioQueue`) / `AVFoundation`，不新增 `cpal` 等 Rust 音频依赖。
+- 边界：桌面本地采集仅支持 macOS（补充 `app/src-tauri/Info.plist` 的 `NSMicrophoneUsageDescription`），其它桌面平台走安全桩降级；不改变手机按住胶囊与百炼流式 ASR 协议，手机内部顶部/底部选麦（[mic-selection.md](./engineering/mic-selection.md)）保持正交；顶部 300×40 HUD 录音态显示极短来源名（如 `手机` / `AirPods Pro` / `Mac 麦`）。
+- 证据：新增 `mic_session`、`desktop_audio`、`mic_router`、`mic_hud` 单元测试及 `mic-routing-panel.test.tsx` / `voice-settings.test.tsx` / `voice-page.test.tsx` / `flow-hero.test.tsx` / `app.test.tsx`；真机 macOS 首次权限弹窗、耳机热插拔实时切换、手机切后台 0ms 降级与打包 `Info.plist` 待人工验收。

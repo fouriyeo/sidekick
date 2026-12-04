@@ -689,23 +689,44 @@ pub fn mic_stop(app: tauri::AppHandle, session: String, reason: String) -> Resul
     )
 }
 
+/// Rust 内部直发手机遥控状态（例如切后台时立即声明 `ready=false`，避免 WebView 被冻结）。
+pub fn push_remote_mic_status(app: &tauri::AppHandle, enabled: bool, standby: bool, ready: bool) {
+    let _ = send_payload(
+        app,
+        serde_json::json!({
+            "v": 1,
+            "type": "mic.remote.status",
+            "enabled": enabled,
+            "standby": standby,
+            "ready": ready,
+            "ts": now_ms(),
+        }),
+    );
+}
+
 /// 手机 → 桌面：上报本机是否响应「电脑遥控录音」。
 ///
 /// 桌面靠这条消息决定快捷键按下去时是「发命令」还是「弹未连接提示」；
-/// `standby` 表示后台待命服务是否已挂起（手机切后台/锁屏也能开麦）。
+/// `standby` 表示后台待命服务是否已挂起（手机切后台/锁屏也能开麦）；
+/// `ready` 表示此时刻是否可立即开麦（enabled && (standby || 前台宠物页)）。
 #[tauri::command]
 pub fn send_remote_mic_status(
     app: tauri::AppHandle,
     enabled: bool,
     standby: Option<bool>,
+    ready: Option<bool>,
 ) -> Result<(), String> {
+    let standby = standby.unwrap_or(false);
+    let ready = ready.unwrap_or(enabled);
+    crate::remote_mic::set_enabled(&app, enabled);
     send_payload(
         &app,
         serde_json::json!({
             "v": 1,
             "type": "mic.remote.status",
             "enabled": enabled,
-            "standby": standby.unwrap_or(false),
+            "standby": standby,
+            "ready": ready,
             "ts": now_ms(),
         }),
     )

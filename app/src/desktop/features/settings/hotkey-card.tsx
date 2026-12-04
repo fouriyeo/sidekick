@@ -294,7 +294,7 @@ export function HotkeyCard() {
                 ? "电脑已收到按键；再按一次真实快捷键，看顶部提示"
                 : testState === "timeout"
                   ? "10 秒内没收到按键：确认开关、键位和辅助功能授权"
-                  : "只检测电脑是否收到按键，不会启动手机录音"
+                  : "只检测电脑是否收到按键，不会启动录音"
           }
           control={
             <Button
@@ -341,9 +341,8 @@ export function HotkeyCard() {
         </p>
       )}
       <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
-        单键按一下就切换；组合键可以改成按住说话。手机连着就能用，锁屏可开「后台待命」。
-        每次按键都会先在屏幕顶部给出反馈：连上了、手机没响应、手机拒了都会说明原因。
-        测试键位只检测电脑是否收到按键，不会录音；录音中按 Esc 取消。
+        单键按一下就切换；组合键可以改成按住说话。触发后会按「麦克风输入」的顺序或锁定设备录音，录音中按
+        Esc 取消。
       </p>
 
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>

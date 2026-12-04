@@ -1,6 +1,6 @@
 # 项目状态
 
-最后更新：2026-11-15
+最后更新：2026-12-04
 
 > 当前快照（能跑什么 / 待验收 / 技术债 / 下一步）。逐日变更见 [history.md](./history.md)，关键取舍见 [decisions.md](./decisions.md)，回归测试见 [engineering/quality.md](./engineering/quality.md#8)。
 
@@ -13,8 +13,8 @@
 | 扫码配对 / WS 鉴权：桌面一次性码 + 二维码，手机换长期 token，挑战应答后才允许数据；本机回环直通 | ✅ 代码完成；协议联调通过（LAN 首包 auth.required、配对/重连挑战、手机 token 重连），QR 扫码真机待你扫一次 | [engineering/pairing-auth.md](./engineering/pairing-auth.md) · [protocol/README.md](../protocol/README.md) |
 | 桌面壳：6 个一级页 剪贴板 ⌘1 / 备忘录 ⌘2 / 用量 ⌘3 / 语音 ⌘4 / 英语角 ⌘5 / 设置 ⌘6 + 224 玻璃侧栏 + sticky 玻璃工具栏 + push 式设置（D143 删概览、状态沉默即正常） | ✅ 代码完成、浏览器 QA 通过（真窗口目检待） | [prd/shell/INDEX.md](./prd/shell/INDEX.md) · [engineering/desktop-ios-ui.md](./engineering/desktop-ios-ui.md) |
 | 手机壳：宠物页（顶栏 / 会话卡浮层 / 宠物 / 麦克风）+ 设置三级页（D151）+ 聊天/连接/回答页 + 备忘录全屏页；竖屏单布局 | ✅ 代码完成；设置三级已真机走查（层级、系统返回、重置确认、溢出修复），其余真机走查待补 | [prd/shell/INDEX.md](./prd/shell/INDEX.md) · [frontend-architecture.md](./frontend-architecture.md) |
-| 语音输入：百炼云端流式 ASR（唯一）→ 写剪贴板 + 合成 Cmd+V；结果卡手动「回车 / 清空」 | ✅ 真机验证（完整矩阵待补） | [prd/mic/INDEX.md](./prd/mic/INDEX.md) · [engineering/asr-cloud-bailian.md](./engineering/asr-cloud-bailian.md) |
-| 键盘遥控录音：桌面全局快捷键（默认按一下右 Command）→ 手机开始/结束 → 结果插入前台应用；**每次触发都有顶部反馈**（未连接/超时/手机拒绝/识别失败），设置页可测试键位（只检测不录音）、Esc 取消 | 🚧 代码完成；失败反馈 + 测试键位已补（D148），macOS 27 前台应用解析修复（D149），真机/真窗口/冲突矩阵待验收 | [prd/mic/INDEX.md](./prd/mic/INDEX.md) · [engineering/protocol-audio.md](./engineering/protocol-audio.md) |
+| 语音输入：百炼云端流式 ASR（唯一）→ 写剪贴板 + 合成 Cmd+V；结果卡手动「回车 / 清空」；语音页产品重设计（因果主卡 + 专有名词卡[热词 chips + 补充说明可选折叠] + 折叠连接/次要 + 原始请求披露口；无系统提示词，D153） | ✅ 真机验证（完整矩阵待补）；D153 重设计代码完成（UI 验收待） | [prd/mic/INDEX.md](./prd/mic/INDEX.md) · [engineering/asr-cloud-bailian.md](./engineering/asr-cloud-bailian.md) |
+| 键盘快捷键与多源麦克风路由：桌面全局快捷键（默认按一下右 Command）支持「自动优先（手机 > 外接耳机/麦 > 电脑内置）」与「固定设备」，手机实时上报 `ready` 实现 0ms 本地降级，macOS 原生 CoreAudio / AudioQueue 采集，HUD 显示极短来源名 | 🚧 代码完成 + Rust/前端单测通过；macOS 首次麦克风权限、耳机热插拔、打包 `Info.plist` 与手机切后台 0ms 降级待真机验收（D154） | [prd/mic/INDEX.md](./prd/mic/INDEX.md) · [engineering/audio-pipeline.md](./engineering/audio-pipeline.md) |
 | 键盘遥控「后台待命」：手机切到别的 App/锁屏后，Mac 快捷键仍能开麦；microphone FGS + 常驻通知 + 原生 PCM 回传 | ✅ 代码完成 + 真机通过：切后台+锁屏、模拟桌面 `mic.remote`、音频非静音、60s timeout、通知停止 marker、F8 热键触发、桌面转写/插入（5s/84 tokens）；断线保活/自动重连与 `start_timeout` 复位已补（D146）；右 Command（合成 flagsChanged）已验；通知按钮实点、OEM 待验 | [engineering/keyboard-remote-mic.md](./engineering/keyboard-remote-mic.md) · [engineering/background-recording.md](./engineering/background-recording.md) |
 | 语音备忘录：手机前台录音 → 分段转写 → LLM 归类 → 本地 rusqlite；电脑只读镜像 + 6 位码配对 | ✅ 代码完成（真机验收待） |
 | 英语角（生词本）：记录 → 百炼 qwen3.8-flash 解释 → 词库造句；桌面 ⌘5 + 手机全屏页 + 局域网双向同步 | ✅ 代码完成（浏览器 QA 通过；真机双向同步已验证；账单对账待补） |
@@ -32,7 +32,7 @@
 - **桌面真窗口目检**：交通灯位置、拖动区、滚动玻璃与紧凑标题过渡、窗口级 vibrancy、深浅主题、1180/960 两档；D143 后确认默认页是用量看板、正常运行时侧栏没有状态字、asking 时「AI 等你决定」一行可点唤起 DSH、自动输入未授权只出琥珀点。
 - **菜单栏与看板**：左键弹出位置（顶部 16×8 指引尖、尖顶距菜单栏 2pt，D138）与收起（点外部 / Esc / Cmd+W）、钉住后失焦不收起（D135）、尖在贴边时是否指回图标、玻璃态尖端磨砂与卡片是否同一块材质、多屏不越界、D120 玻璃深色观感与 `SIDEKICK_UI_VIBRANCY=off` 回退。
 - **扫码配对 / WS 鉴权（D147）**：真机扫电脑二维码 → 手机 token → 杀桌面重连；错误码/过期码/未授权拒绝/撤销设备/本机回环直通。
-- **键盘遥控录音**：真机端到端（开始/结束/6 类失败/Esc 取消/多手机拒绝）、HUD 在其它 App 前台与全屏 Space 的可见性、不抢焦点（插入仍 same_app）、快捷键与 IDE/输入法冲突、现有手机按住流程回归。D148 新增：手机断开/未连接、手机拒 ack、ack 超时、识别失败四条路径的顶部提示；设置页「测试键位」按当前键位 10 秒内出「电脑已收到按键」，且不触发录音。
+- **键盘多源路由与快捷键录音（D148 / D149 / D154）**：桌面端「语音 › 麦克风输入」的自动调序/禁用/固定设备/虚拟设备折叠、macOS 首次授权弹窗、蓝牙/USB 耳机热插拔实时切换、手机切后台（未开待命）按快捷键 0ms 切本地麦、HUD 来源名与波形、打包后 `.app/Contents/Info.plist` 权限声明、与真机端到端全失败矩阵回归。设置页「测试键位」10 秒内出「电脑已收到按键」且不触发录音。
 - **键盘遥控后台待命（D145/D146）**：右 Command 已用合成 `flagsChanged` 验证（物理键盘可再按一次确认）、通知「停止」按钮实点（marker 路径已验）、来电停止、OEM 白名单与划掉任务存活；断线保活/自动重连已验证；假手机 ack 探针验证 3s `start_timeout` 后第二次按键仍能发起。
 - **语音**：真实百炼账号下 60 秒 / 断连 / 密码框矩阵、辅助功能实测、2000 词首包延迟；回车/清空在终端等非标准输入框与焦点切换矩阵。
 - **AI 联动**：真实 DSH 重启与插件加载、四态动作与三音效、杀 DSH 15s 内静态、隐私抓包审计（无工具名原文/参数/路径）。

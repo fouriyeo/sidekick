@@ -1,76 +1,92 @@
 //! 桌面快捷键遥控手机录音的中间层。
 //!
-//! 数据流：
-//! `hotkey::Action --> RemoteMic --> /ws 定向发送 mic.remote --> 手机开始/结束录音`
-//! `手机 --> mic.remote.status / mic.remote.ack --> desktop_server --> RemoteMic`
-//! `desktop_server（mic.start/stop/result/cancel） --> RemoteMic --> mic_hud`
-//!
-//! 约束：
-//! - 命令**只允许桌面后端发起**（快捷键），绝不接受 WS 外部输入——当前 WS 无鉴权，
-//!   否则同网段任何人都能开麦；
-//! - 会话 id 仍由手机生成、`mic.start` 仍由手机发起：ASR、插入、安全闸门、
-//!   记账、看门狗全部复用，本模块不碰音频；
-//! - 单手机：capable 正好 1 台才下发；0 台提示「未连接」，多台拒绝（不广播双开）。
+//! 职责收口：
+//! - 跟踪每台已连手机的 `enabled / standby / ready` 实时快照；
+//! - 由 `MicRouter` 调度发送定向 `mic.remote` 命令（只允许后端发起，绝不接受 WS 外部输入）；
+//! - 管理 `request_id` 等待回执（ack_timeout / start_timeout），超时或拒单时回报给 `MicRouter`。
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-
-use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tauri::AppHandle;
+use tokio::sync::mpsc;
 
-use crate::hotkey;
-use crate::mic_hud;
-
-/// 等手机 ack 的上限；超时按「手机没有响应」提示，不建会话。
+/// 等手机 ack 的上限；超时按「手机没有响应」回退或提示。
 pub const ACK_TIMEOUT: Duration = Duration::from_millis(2000);
-/// 成功/取消提示停留时长。
-pub const HUD_LINGER: Duration = Duration::from_millis(2500);
-/// 失败提示要让人看清「为什么」，比成功态多停一会儿。
-pub const HUD_ERROR_LINGER: Duration = Duration::from_millis(4500);
+/// 手机回 ack 后等 `mic.start` 的上限。
+pub const LISTEN_TIMEOUT: Duration = Duration::from_secs(3);
 
 type SenderMap = Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<String>>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Phase {
-    Idle,
-    Connecting,
-    Listening,
-    Processing,
+pub struct PhoneState {
+    pub enabled: bool,
+    pub standby: bool,
+    pub ready: bool,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PhoneSnapshot {
+    pub connected_enabled: usize,
+    pub ready_count: usize,
+    pub standby_count: usize,
+    pub ready_client_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteAckOutcome {
+    Ignored,
+    Accepted {
+        client_id: u64,
+        action: &'static str,
+    },
+    Rejected {
+        client_id: u64,
+        action: &'static str,
+        code: Option<String>,
+    },
+}
+
+pub trait RemoteTimeoutObserver: Send + Sync {
+    fn on_remote_timeout(&self, client_id: u64, reason: &'static str);
+}
+
+#[derive(Clone)]
 struct Pending {
     request_id: String,
+    client_id: u64,
+    action: &'static str,
+    /// ack 已收到，正等待 `mic.start/mic.ready`（仅用于区分 ack_timeout 与 start_timeout）。
+    acked: bool,
 }
 
 pub struct RemoteMic {
-    app: AppHandle,
+    _app: AppHandle,
     /// 由 `desktop_server::start` 注入：client_id → 定向发送端。
     senders: Mutex<Option<SenderMap>>,
-    /// 上报过「允许电脑遥控」的手机；断连即清。
-    capable: Mutex<HashMap<u64, Instant>>,
+    /// 已上报遥控状态的手机客户端；断连即清。
+    phones: Mutex<HashMap<u64, PhoneState>>,
     pending: Mutex<Option<Pending>>,
-    phase: Mutex<Phase>,
     seq: AtomicU64,
     self_weak: OnceLock<Weak<RemoteMic>>,
+    timeout_observer: OnceLock<Weak<dyn RemoteTimeoutObserver>>,
 }
 
 impl RemoteMic {
     pub fn new(app: AppHandle) -> Arc<Self> {
         let this = Arc::new(Self {
-            app: app.clone(),
+            _app: app,
             senders: Mutex::new(None),
-            capable: Mutex::new(HashMap::new()),
+            phones: Mutex::new(HashMap::new()),
             pending: Mutex::new(None),
-            phase: Mutex::new(Phase::Idle),
             seq: AtomicU64::new(0),
             self_weak: OnceLock::new(),
+            timeout_observer: OnceLock::new(),
         });
         let _ = this.self_weak.set(Arc::downgrade(&this));
-        let _ = app;
         this
     }
 
@@ -80,314 +96,169 @@ impl RemoteMic {
         }
     }
 
-    /// 手机连上/改设置时上报「是否允许电脑遥控」。
-    pub fn status(&self, client_id: u64, enabled: bool) {
-        let Ok(mut capable) = self.capable.lock() else {
-            return;
+    pub fn attach_timeout_observer(&self, observer: Weak<dyn RemoteTimeoutObserver>) {
+        let _ = self.timeout_observer.set(observer);
+    }
+
+    /// 手机连上、改设置、切页或前后台切换时上报遥控就绪态；返回快照是否发生变化。
+    pub fn update_status(&self, client_id: u64, enabled: bool, standby: bool, ready: bool) -> bool {
+        let Ok(mut phones) = self.phones.lock() else {
+            return false;
         };
-        if enabled {
-            capable.insert(client_id, Instant::now());
-        } else {
-            capable.remove(&client_id);
-            if capable.is_empty() {
-                drop(capable);
-                self.reset_idle();
+        if !enabled {
+            return phones.remove(&client_id).is_some();
+        }
+        let next = PhoneState {
+            enabled: true,
+            standby,
+            ready,
+        };
+        let changed = phones.get(&client_id).copied() != Some(next);
+        phones.insert(client_id, next);
+        changed
+    }
+
+    /// 竞态兜底：收到 `standby_off` / `not_pet_page` 拒单时，立即把该手机标为未就绪。
+    pub fn mark_not_ready(&self, client_id: u64) -> bool {
+        let Ok(mut phones) = self.phones.lock() else {
+            return false;
+        };
+        let Some(phone) = phones.get_mut(&client_id) else {
+            return false;
+        };
+        if !phone.ready && !phone.standby {
+            return false;
+        }
+        phone.ready = false;
+        phone.standby = false;
+        true
+    }
+
+    /// 连接断开：清掉手机状态与该连接上的未决请求；返回是否移除过已开启遥控的手机。
+    pub fn disconnect(&self, client_id: u64) -> bool {
+        let removed = {
+            let Ok(mut phones) = self.phones.lock() else {
+                return false;
+            };
+            phones.remove(&client_id).is_some()
+        };
+        if let Ok(mut pending) = self.pending.lock() {
+            if pending.as_ref().is_some_and(|p| p.client_id == client_id) {
+                *pending = None;
             }
         }
+        removed
     }
 
-    pub fn disconnect(&self, client_id: u64) {
-        let empty = {
-            let Ok(mut capable) = self.capable.lock() else {
-                return;
-            };
-            capable.remove(&client_id);
-            capable.is_empty()
+    pub fn snapshot(&self) -> PhoneSnapshot {
+        let Ok(phones) = self.phones.lock() else {
+            return PhoneSnapshot::default();
         };
-        if empty {
-            self.reset_idle();
+        let mut snap = PhoneSnapshot::default();
+        for (&client_id, state) in phones.iter() {
+            if !state.enabled {
+                continue;
+            }
+            snap.connected_enabled += 1;
+            if state.standby {
+                snap.standby_count += 1;
+            }
+            if state.ready {
+                snap.ready_count += 1;
+                snap.ready_client_id = Some(client_id);
+            }
         }
+        if snap.ready_count != 1 {
+            snap.ready_client_id = None;
+        }
+        snap
     }
 
-    /// 手机断连/关开关后清掉本机状态；否则 phase 卡在 Connecting/Listening 时，
-    /// 快捷键会被 on_trigger 直接忽略，表现成「有时候按了没反应」。
-    fn reset_idle(&self) {
-        self.set_phase(Phase::Idle);
+    pub fn start_for_client(&self, client_id: u64) -> Result<(), &'static str> {
+        let request_id = self.next_request_id();
+        if !self.send(client_id, "start", &request_id) {
+            return Err("disconnected");
+        }
+        if let Ok(mut pending) = self.pending.lock() {
+            *pending = Some(Pending {
+                request_id: request_id.clone(),
+                client_id,
+                action: "start",
+                acked: false,
+            });
+        }
+        self.arm_ack_timeout(request_id);
+        Ok(())
+    }
+
+    pub fn send_action_for_client(&self, client_id: u64, action: &'static str) -> bool {
+        let request_id = self.next_request_id();
+        if !self.send(client_id, action, &request_id) {
+            return false;
+        }
+        if action == "stop" || action == "cancel" {
+            if let Ok(mut pending) = self.pending.lock() {
+                *pending = Some(Pending {
+                    request_id: request_id.clone(),
+                    client_id,
+                    action,
+                    acked: false,
+                });
+            }
+            self.arm_ack_timeout(request_id);
+        }
+        true
+    }
+
+    pub fn clear_pending(&self) {
         if let Ok(mut pending) = self.pending.lock() {
             *pending = None;
         }
-        hotkey::set_recording(&self.app, false);
     }
 
-    // ---- 快捷键动作 ----------------------------------------------------------
-
-    /// 双击/按下：空闲则开始，正在听则结束。
-    pub fn on_trigger(&self) {
-        match self.phase() {
-            Phase::Idle => self.start(),
-            Phase::Listening => self.send_action("stop"),
-            // 连接中/识别中：不建第二个会话，但必须给可见反馈，不能静默。
-            Phase::Connecting => {
-                mic_hud::show(
-                    &self.app,
-                    json!({ "v": 1, "state": "connecting", "ts": now_ms() }),
-                );
-                mic_hud::hide_later(&self.app, Duration::from_millis(4000));
-            }
-            Phase::Processing => {
-                mic_hud::show(
-                    &self.app,
-                    json!({ "v": 1, "state": "processing", "ts": now_ms() }),
-                );
-                mic_hud::hide_later(&self.app, Duration::from_millis(4000));
-            }
-        }
-    }
-
-    /// 按住式松开：只在正在听时结束。
-    pub fn on_release(&self) {
-        if self.phase() == Phase::Listening {
-            self.send_action("stop");
-        }
-    }
-
-    /// 录音中按 Esc：丢弃这段音频，不转写、不插入。
-    pub fn on_cancel(&self) {
-        if self.phase() != Phase::Listening {
-            return;
-        }
-        self.send_action("cancel");
-    }
-
-    // ---- 服务端回调 ----------------------------------------------------------
-
-    pub fn notify_listening(&self) {
-        self.set_phase(Phase::Listening);
-        *self.pending.lock().unwrap() = None;
-        hotkey::set_recording(&self.app, true);
-        // startedAt 由 HUD 用来算计时。
-        mic_hud::show(
-            &self.app,
-            json!({ "v": 1, "state": "listening", "startedAt": now_ms(), "ts": now_ms() }),
-        );
-    }
-
-    pub fn notify_processing(&self) {
-        self.set_phase(Phase::Processing);
-        *self.pending.lock().unwrap() = None;
-        mic_hud::show(
-            &self.app,
-            json!({ "v": 1, "state": "processing", "ts": now_ms() }),
-        );
-    }
-
-    /// `outcome`/`reason` 直接用协议里的值；失败态停留更久，方便读原因。
-    pub fn notify_result(&self, outcome: &str, reason: Option<&str>) {
-        self.set_phase(Phase::Idle);
-        *self.pending.lock().unwrap() = None;
-        hotkey::set_recording(&self.app, false);
-        let state = match outcome {
-            "inserted" => "delivered",
-            "copied" => "copied",
-            _ => "failed",
-        };
-        mic_hud::show(
-            &self.app,
-            json!({ "v": 1, "state": state, "reason": reason, "ts": now_ms() }),
-        );
-        let linger = if state == "failed" {
-            HUD_ERROR_LINGER
-        } else {
-            HUD_LINGER
-        };
-        mic_hud::hide_later(&self.app, linger);
-    }
-
-    pub fn notify_cancelled(&self, reason: Option<&str>) {
-        self.set_phase(Phase::Idle);
-        *self.pending.lock().unwrap() = None;
-        hotkey::set_recording(&self.app, false);
-        mic_hud::show(
-            &self.app,
-            json!({ "v": 1, "state": "cancelled", "reason": reason, "ts": now_ms() }),
-        );
-        mic_hud::hide_later(&self.app, HUD_LINGER);
-    }
-
-    /// 手机每帧上报的录音电平（0–100）。只在录音态生效，避免收尾后还残留波形。
-    pub fn on_level(&self, level8: u8) {
-        if self.phase() != Phase::Listening {
-            return;
-        }
-        crate::mic_panel::set_level(&self.app, f32::from(level8) / 100.0);
-    }
-
-    pub fn on_ack(&self, value: &Value) {
+    pub fn on_ack(&self, value: &Value) -> RemoteAckOutcome {
         let Some(request_id) = value.get("requestId").and_then(Value::as_str) else {
-            return;
+            return RemoteAckOutcome::Ignored;
         };
         let ok = value.get("ok").and_then(Value::as_bool).unwrap_or(false);
-        let code = value.get("code").and_then(Value::as_str);
+        let code = value
+            .get("code")
+            .and_then(Value::as_str)
+            .map(str::to_string);
 
         let matched = {
             let Ok(mut pending) = self.pending.lock() else {
-                return;
+                return RemoteAckOutcome::Ignored;
             };
-            match pending.as_ref() {
+            match pending.as_mut() {
                 Some(current) if current.request_id == request_id => {
-                    if !ok {
+                    let info = (current.client_id, current.action);
+                    if ok && current.action == "start" {
+                        current.acked = true;
+                    } else {
                         *pending = None;
                     }
-                    true
+                    Some(info)
                 }
-                _ => false,
+                _ => None,
             }
         };
-        // 成功 ack 只代表手机「答应了」，等 mic.start/mic.ready 才进 listening。
-        if !matched {
-            return;
-        }
+
+        let Some((client_id, action)) = matched else {
+            return RemoteAckOutcome::Ignored;
+        };
+
         if ok {
-            self.arm_listen_timeout(request_id.to_string());
-            return;
-        }
-
-        self.set_phase(Phase::Idle);
-        mic_hud::show(
-            &self.app,
-            json!({ "v": 1, "state": "unavailable", "reason": code, "ts": now_ms() }),
-        );
-        mic_hud::hide_later(&self.app, HUD_ERROR_LINGER);
-    }
-
-    /// ack 成功但 3 秒内没有 mic.start/mic.ready：状态机不能一直卡在 Connecting。
-    fn arm_listen_timeout(&self, request_id: String) {
-        let weak = self.self_weak.get().cloned();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(3)).await;
-            let Some(this) = weak.and_then(|weak| weak.upgrade()) else {
-                return;
-            };
-            if this.phase() != Phase::Connecting {
-                return;
+            if action == "start" {
+                self.arm_listen_timeout(request_id.to_string());
             }
-            let still_pending = {
-                let Ok(mut pending) = this.pending.lock() else {
-                    return;
-                };
-                match pending.as_ref() {
-                    Some(current) if current.request_id == request_id => {
-                        *pending = None;
-                        true
-                    }
-                    _ => false,
-                }
-            };
-            if !still_pending {
-                return;
+            RemoteAckOutcome::Accepted { client_id, action }
+        } else {
+            RemoteAckOutcome::Rejected {
+                client_id,
+                action,
+                code,
             }
-            this.reset_idle();
-            mic_hud::show(
-                &this.app,
-                json!({ "v": 1, "state": "failed", "reason": "start_timeout", "ts": now_ms() }),
-            );
-            mic_hud::hide_later(&this.app, HUD_ERROR_LINGER);
-        });
-    }
-
-    // ---- 内部 ----------------------------------------------------------------
-
-    fn phase(&self) -> Phase {
-        *self.phase.lock().unwrap()
-    }
-
-    fn set_phase(&self, phase: Phase) {
-        *self.phase.lock().unwrap() = phase;
-    }
-
-    fn capable_targets(&self) -> Vec<u64> {
-        let Ok(capable) = self.capable.lock() else {
-            return Vec::new();
-        };
-        capable.keys().copied().collect()
-    }
-
-    fn start(&self) {
-        let targets = self.capable_targets();
-        match targets.len() {
-            0 => {
-                mic_hud::show(
-                    &self.app,
-                    json!({ "v": 1, "state": "unavailable", "reason": "no_phone", "ts": now_ms() }),
-                );
-                mic_hud::hide_later(&self.app, Duration::from_millis(4000));
-            }
-            1 => {
-                let request_id = self.next_request_id();
-                if !self.send(targets[0], "start", &request_id) {
-                    mic_hud::show(
-                        &self.app,
-                        json!({ "v": 1, "state": "failed", "reason": "disconnected", "ts": now_ms() }),
-                    );
-                    mic_hud::hide_later(&self.app, HUD_ERROR_LINGER);
-                    return;
-                }
-                *self.pending.lock().unwrap() = Some(Pending {
-                    request_id: request_id.clone(),
-                });
-                self.set_phase(Phase::Connecting);
-                mic_hud::show(
-                    &self.app,
-                    json!({ "v": 1, "state": "connecting", "ts": now_ms() }),
-                );
-                self.arm_ack_timeout(request_id);
-            }
-            _ => {
-                mic_hud::show(
-                    &self.app,
-                    json!({ "v": 1, "state": "unavailable", "reason": "multi_phone", "ts": now_ms() }),
-                );
-                mic_hud::hide_later(&self.app, HUD_ERROR_LINGER);
-            }
-        }
-    }
-
-    fn send_action(&self, action: &'static str) {
-        let targets = self.capable_targets();
-        if targets.len() != 1 {
-            mic_hud::show(
-                &self.app,
-                json!({
-                    "v": 1,
-                    "state": "unavailable",
-                    "reason": if targets.is_empty() { "no_phone" } else { "multi_phone" },
-                    "ts": now_ms(),
-                }),
-            );
-            mic_hud::hide_later(&self.app, HUD_ERROR_LINGER);
-            return;
-        }
-        let request_id = self.next_request_id();
-        if !self.send(targets[0], action, &request_id) {
-            mic_hud::show(
-                &self.app,
-                json!({ "v": 1, "state": "failed", "reason": "disconnected", "ts": now_ms() }),
-            );
-            mic_hud::hide_later(&self.app, HUD_ERROR_LINGER);
-            return;
-        }
-        if action == "stop" || action == "cancel" {
-            let state = if action == "cancel" {
-                "cancelling"
-            } else {
-                "stopping"
-            };
-            mic_hud::show(&self.app, json!({ "v": 1, "state": state, "ts": now_ms() }));
-            mic_hud::hide_later(&self.app, HUD_ERROR_LINGER);
-            *self.pending.lock().unwrap() = Some(Pending {
-                request_id: request_id.clone(),
-            });
-            self.arm_ack_timeout(request_id);
         }
     }
 
@@ -427,28 +298,55 @@ impl RemoteMic {
             let Some(this) = weak.and_then(|weak| weak.upgrade()) else {
                 return;
             };
-            let expired = {
+            let timed_out_client = {
                 let Ok(mut pending) = this.pending.lock() else {
                     return;
                 };
                 match pending.as_ref() {
-                    Some(current) if current.request_id == request_id => {
+                    Some(current) if current.request_id == request_id && !current.acked => {
+                        let cid = current.client_id;
                         *pending = None;
-                        true
+                        Some(cid)
                     }
-                    _ => false,
+                    _ => None,
                 }
             };
-            if !expired {
-                return;
+            if let Some(client_id) = timed_out_client {
+                this.notify_timeout(client_id, "ack_timeout");
             }
-            this.set_phase(Phase::Idle);
-            mic_hud::show(
-                &this.app,
-                json!({ "v": 1, "state": "failed", "reason": "ack_timeout", "ts": now_ms() }),
-            );
-            mic_hud::hide_later(&this.app, HUD_ERROR_LINGER);
         });
+    }
+
+    fn arm_listen_timeout(&self, request_id: String) {
+        let weak = self.self_weak.get().cloned();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(LISTEN_TIMEOUT).await;
+            let Some(this) = weak.and_then(|weak| weak.upgrade()) else {
+                return;
+            };
+            let timed_out_client = {
+                let Ok(mut pending) = this.pending.lock() else {
+                    return;
+                };
+                match pending.as_ref() {
+                    Some(current) if current.request_id == request_id && current.acked => {
+                        let cid = current.client_id;
+                        *pending = None;
+                        Some(cid)
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(client_id) = timed_out_client {
+                this.notify_timeout(client_id, "start_timeout");
+            }
+        });
+    }
+
+    fn notify_timeout(&self, client_id: u64, reason: &'static str) {
+        if let Some(observer) = self.timeout_observer.get().and_then(Weak::upgrade) {
+            observer.on_remote_timeout(client_id, reason);
+        }
     }
 }
 

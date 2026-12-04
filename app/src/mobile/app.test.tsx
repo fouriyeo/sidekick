@@ -30,6 +30,7 @@ const tauri = vi.hoisted(() => ({
   sendChat: vi.fn(),
   sendFocusRequest: vi.fn(),
   sendKeyRequest: vi.fn(),
+  sendRemoteMicStatus: vi.fn(async () => undefined),
   sendMicFrame: vi.fn(),
   sendMicStart: vi.fn(),
   sendMicStop: vi.fn(),
@@ -62,7 +63,7 @@ vi.mock("@/shared/lib/tauri", () => ({
   sendFocusRequest: tauri.sendFocusRequest,
   sendKeyRequest: tauri.sendKeyRequest,
   sendRemoteMicAck: vi.fn(async () => undefined),
-  sendRemoteMicStatus: vi.fn(async () => undefined),
+  sendRemoteMicStatus: tauri.sendRemoteMicStatus,
   sendMicFrame: tauri.sendMicFrame,
   sendMicStart: tauri.sendMicStart,
   sendMicStop: tauri.sendMicStop,
@@ -599,6 +600,38 @@ describe("MobileApp 启动行为", () => {
       document.dispatchEvent(new Event("visibilitychange"));
     });
     expect(tauri.sendStatusRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it("页面切换时向电脑同步 ready 状态，开启后台待命后切页仍保持 ready", async () => {
+    await renderApp();
+
+    act(() => {
+      usePetStore.setState((state) => ({
+        pet: { ...state.pet, settings: { ...state.pet.settings, remoteMic: true } },
+      }));
+      tauri.connHandler?.({ online: true });
+    });
+    expect(tauri.sendRemoteMicStatus).toHaveBeenLastCalledWith(true, false, true);
+
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(tauri.sendRemoteMicStatus).toHaveBeenLastCalledWith(true, false, false);
+
+    pressBack();
+    expect(tauri.sendRemoteMicStatus).toHaveBeenLastCalledWith(true, false, true);
+
+    tauri.remoteMicStandbyStatus.mockResolvedValue({ ok: true, standby: true, recording: false });
+    await act(async () => {
+      usePetStore.setState((state) => ({
+        pet: {
+          ...state.pet,
+          settings: { ...state.pet.settings, remoteMicStandby: true },
+        },
+      }));
+    });
+    expect(tauri.sendRemoteMicStatus).toHaveBeenLastCalledWith(true, true, true);
+
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(tauri.sendRemoteMicStatus).toHaveBeenLastCalledWith(true, true, true);
   });
 
   it("首启不弹任何对话框，也不请求权限", async () => {

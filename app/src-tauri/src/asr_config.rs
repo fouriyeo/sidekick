@@ -18,6 +18,8 @@ pub const MAX_WORD_CHARS: usize = 15;
 pub const MAX_ASCII_SEGMENTS: usize = 7;
 /// 所有关键词统一使用的即时热词权重（官方推荐普通词用 4）。
 pub const KEYWORD_WEIGHT: u8 = 4;
+/// 上下文增强（input.context）单条文本字符上限（官方每轮 ≤400）。
+pub const MAX_CONTEXT_CHARS: usize = 400;
 
 /// 2026-11-06 中间版本写下的 `dictionaries` 只用于迁移，不再序列化。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +49,9 @@ pub struct BailianConfig {
     /// 关键词列表（一行一个词），是唯一事实源。
     #[serde(default)]
     pub vocabulary: Vec<String>,
+    /// 上下文增强文本（run-task input.context，user/input_text）；空表示不携带。
+    #[serde(default)]
+    pub context: String,
     /// 中间版本遗留的分组词典；读取一次后平铺进 `vocabulary`，不再写回。
     #[serde(default, rename = "dictionaries", skip_serializing)]
     pub legacy_dictionaries: Vec<LegacyDictionary>,
@@ -63,6 +68,7 @@ impl Default for BailianConfig {
             max_sentence_silence_ms: 800,
             heartbeat: true,
             vocabulary: Vec::new(),
+            context: String::new(),
             legacy_dictionaries: Vec::new(),
         }
     }
@@ -182,6 +188,17 @@ pub fn validate_keywords(keywords: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// 保存前校验上下文长度；错误信息直接展示给用户（中文）。
+pub fn validate_context(context: &str) -> Result<(), String> {
+    let count = context.chars().count();
+    if count > MAX_CONTEXT_CHARS {
+        return Err(format!(
+            "上下文最多 {} 个字符（当前 {}）",
+            MAX_CONTEXT_CHARS, count
+        ));
+    }
+    Ok(())
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudConsent {
@@ -286,6 +303,15 @@ impl AsrSettings {
         }
 
         normalize_keywords(&mut self.bailian);
+
+        // 上下文加载期容错：trim 并截断到上限，保证会话始终可用。
+        self.bailian.context = self
+            .bailian
+            .context
+            .trim()
+            .chars()
+            .take(MAX_CONTEXT_CHARS)
+            .collect();
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -611,5 +637,20 @@ mod tests {
     fn rejects_empty_keyword() {
         let error = validate_keywords(&["  ".to_string()]).unwrap_err();
         assert!(error.contains("不能为空"), "{error}");
+    }
+    #[test]
+    fn normalizes_context_trim_and_truncate() {
+        let mut settings = AsrSettings::default();
+        settings.bailian.context = format!("  {}  ", "a".repeat(MAX_CONTEXT_CHARS + 10));
+        settings.normalize();
+        assert_eq!(settings.bailian.context.chars().count(), MAX_CONTEXT_CHARS);
+    }
+
+    #[test]
+    fn validates_context_length() {
+        assert!(validate_context("").is_ok());
+        assert!(validate_context(&"a".repeat(MAX_CONTEXT_CHARS)).is_ok());
+        let error = validate_context(&"a".repeat(MAX_CONTEXT_CHARS + 1)).unwrap_err();
+        assert!(error.contains("400"), "{error}");
     }
 }

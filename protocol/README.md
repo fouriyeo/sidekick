@@ -215,11 +215,11 @@ AI 联动状态（桌面 → 手机）。桌面把 DSH 的聚合状态与会话�
 | --- | --- | --- | --- |
 | 桌面 → 手机 | `mic.remote` | `requestId`（≤64）、`action`: `start`\|`stop`\|`cancel`、`ts` | **只允许桌面后端（快捷键）发起**，绝不接受 WS 客户端触发；LAN 连接已要求先完成 `auth.*` 鉴权（本机回环直通） |
 | 手机 → 桌面 | `mic.remote.ack` | `requestId`、`action`、`ok`、`code`、`ts` | 命令回执；`code` ∈ `remote_disabled` / `not_pet_page` / `standby_off` / `notification_denied` / `service_failed` / `busy` / `permission_denied` / `audio_blocked` / `not_recording` / `disconnected` / `cancelled` / `mic_start` / `bad_request` |
-| 手机 → 桌面 | `mic.remote.status` | `enabled`、`standby`、`ts` | 手机连上电脑、开关变化时各发一次；`standby` 表示后台待命 FGS 已挂起（切后台/锁屏仍可开麦） |
+| 手机 → 桌面 | `mic.remote.status` | `enabled`、`standby`、`ready`（可选）、`ts` | 手机连上、开关/页面/前后台变化时上报；`standby` 表示后台待命 FGS 已挂起；`ready` 表示此刻可立即开麦（`enabled && (standby || 前台宠物页)`），缺省时旧客户端按 `enabled` 处理 |
 
 - 另有一条轻量电平 `mic.level`（手机 → 桌面，随音频帧约 8Hz）：`{session, level: 0..100, ts}`，只用于顶部状态条的波形，不广播、不落库。
 
-- 桌面只在**恰好 1 台**可遥控手机时下发；0 台提示「未连接手机麦克风」，多台拒绝（不广播双开）。
+- 手机未就绪（`ready=false`）时，桌面端多来源麦克风路由器可在自动模式下 0ms 跳过手机并切到电脑外接或内置麦；只在手机被命中且恰好 1 台就绪时下发 `mic.remote`。
 - 手机回执只带稳定错误码，不带任何内容；桌面 2s 等不到 ack 就按「手机没有响应」提示。
 
 ## 规划中的事件（均未实现）

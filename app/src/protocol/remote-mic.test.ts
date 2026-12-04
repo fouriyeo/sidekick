@@ -31,6 +31,7 @@ const STATUS: RemoteMicStatus = {
   type: "mic.remote.status",
   enabled: true,
   standby: true,
+  ready: true,
   ts: 3,
 };
 
@@ -56,7 +57,19 @@ describe("parseRemoteMicMessage", () => {
       type: "mic.remote.status",
       enabled: true,
       standby: true,
+      ready: true,
     });
+    // 兼容未带 ready 的旧版手机上报；拒绝非法 ready 类型
+    expect(
+      parseRemoteMicMessage(
+        JSON.stringify({ v: 1, type: "mic.remote.status", enabled: true, ts: 4 }),
+      ),
+    ).toMatchObject({ type: "mic.remote.status", enabled: true });
+    expect(
+      parseRemoteMicMessage(
+        JSON.stringify({ v: 1, type: "mic.remote.status", enabled: true, ready: "yes", ts: 4 }),
+      ),
+    ).toBeNull();
   });
 
   it("未知 action / 坏 JSON / 非本条协议都回 null", () => {

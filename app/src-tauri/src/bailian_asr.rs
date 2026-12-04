@@ -42,6 +42,8 @@ pub struct CloudSessionConfig {
     pub max_sentence_silence_ms: u32,
     pub heartbeat: bool,
     pub keywords: Vec<String>,
+    /// 上下文增强文本；空表示 input 不带 context。
+    pub context: String,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]
@@ -416,6 +418,18 @@ fn run_task_payload(config: &CloudSessionConfig, task_id: &str) -> Value {
         parameters["vocabulary"] = Value::Object(vocabulary);
     }
 
+    // 上下文增强：非空时作为 user/input_text 传入 input.context；空保持 {}。
+    let context = config.context.trim();
+    let input = if context.is_empty() {
+        json!({})
+    } else {
+        json!({
+            "context": [
+                { "role": "user", "content": [ { "type": "input_text", "text": context } ] }
+            ]
+        })
+    };
+
     json!({
         "header": {
             "action": "run-task",
@@ -428,7 +442,7 @@ fn run_task_payload(config: &CloudSessionConfig, task_id: &str) -> Value {
             "function": "recognition",
             "model": config.model,
             "parameters": parameters,
-            "input": {},
+            "input": input,
         }
     })
 }
@@ -690,6 +704,7 @@ mod tests {
             max_sentence_silence_ms: 800,
             heartbeat: true,
             keywords: vec!["异步".to_string(), "函数".to_string()],
+            context: String::new(),
         }
     }
 
@@ -717,6 +732,25 @@ mod tests {
         config.keywords.clear();
         let payload = run_task_payload(&config, "task-2");
         assert!(payload["payload"]["parameters"].get("vocabulary").is_none());
+    }
+
+    #[test]
+    fn builds_run_task_payload_with_context() {
+        let mut config = config();
+        config.context = "祺元项目、璇枢系统".to_string();
+        let payload = run_task_payload(&config, "task-3");
+        let context = &payload["payload"]["input"]["context"][0];
+        assert_eq!(context["role"], "user");
+        assert_eq!(context["content"][0]["type"], "input_text");
+        assert_eq!(context["content"][0]["text"], "祺元项目、璇枢系统");
+    }
+
+    #[test]
+    fn omits_context_when_empty() {
+        let mut config = config();
+        config.context = "   ".to_string();
+        let payload = run_task_payload(&config, "task-4");
+        assert_eq!(payload["payload"]["input"], json!({}));
     }
 
     #[test]

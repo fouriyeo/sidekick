@@ -22,17 +22,14 @@ use tokio_util::io::ReaderStream;
 
 use crate::app_focus::{self, FocusLimiter, FocusRequest, IntervalLimiter};
 use crate::asr_cloud::AsrCloudState;
-use crate::asr_pricing::{self, Pricing};
-use crate::asr_usage::UsageStore;
-use crate::bailian_asr::{self, CloudHandle};
-use crate::clipboard_manager::ClipboardManager;
 use crate::desktop_keys::{self, KeyAction, KeyRegistry};
 use crate::desktop_mic::{self, FrontApp};
 use crate::discovery;
 use crate::dsh_hook::HookBridge;
 use crate::memo::desktop::MemoHub;
-use crate::mic_protocol::{self, MicStartMessage, MicStopReason};
 use crate::mic_remote::RemoteMic;
+use crate::mic_router::MicRouter;
+use crate::mic_session::MicSessionHub;
 use crate::pairing::PairingStore;
 use crate::token_usage::TokenUsageStore;
 
@@ -43,8 +40,6 @@ include!(concat!(env!("OUT_DIR"), "/embedded_apk.rs"));
 const DEBUG_APK_REL_PATH: &str =
     "gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk";
 const APK_FILE_NAME: &str = "Sidekick-Android.apk";
-const MAX_SESSION_BYTES: usize = 2_200_000;
-const MAX_SESSION_SECONDS: u64 = 65;
 const SERVER_INFO_TIMEOUT: Duration = Duration::from_secs(3);
 const SERVER_NOT_READY: &str = "电脑端服务还没起来，请点重试";
 
@@ -57,11 +52,9 @@ struct AppState {
     tx: broadcast::Sender<String>,
     clients: Arc<AtomicUsize>,
     next_client: Arc<AtomicU64>,
-    mic: Arc<Mutex<Option<ActiveMic>>>,
-    clipboard: Arc<ClipboardManager>,
+    mic_hub: Arc<MicSessionHub>,
     hook: Arc<HookBridge>,
     asr_cloud: Arc<AsrCloudState>,
-    usage: Arc<UsageStore>,
     token_usage: Arc<TokenUsageStore>,
     /// 「一键唤起电脑」的全局 1.5s 限频。
     focus_limiter: Arc<FocusLimiter>,
@@ -75,22 +68,10 @@ struct AppState {
     word: Arc<crate::word::desktop::WordHub>,
     /// WS 定向发送：Key / token / 音频 ack 只回给发起请求的那台设备。
     senders: Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<String>>>>,
-    /// 桌面快捷键遥控手机录音（命令只由后端发起，绝不接受 WS 输入）。
-    remote: Arc<RemoteMic>,
+    /// 桌面端多来源麦克风路由器。
+    router: Arc<MicRouter>,
     /// 扫码配对 + 长期 token 鉴权（本机回环客户端直通）。
     pairing: Arc<PairingStore>,
-}
-
-struct ActiveMic {
-    owner: u64,
-    session: String,
-    pcm: Vec<u8>,
-    frames: u64,
-    last_sequence: u32,
-    started: Instant,
-    front_app: Option<FrontApp>,
-    pricing: Pricing,
-    cloud: CloudHandle,
 }
 
 #[derive(Serialize)]
@@ -581,7 +562,7 @@ async fn serve_authenticated(socket: WebSocket, state: AppState, client_id: u64)
                     if data.starts_with(crate::memo_protocol::MAGIC) {
                         handle_memo_frame(&recv_state, client_id, &data);
                     } else {
-                        handle_audio_frame(&recv_state, client_id, &data);
+                        recv_state.mic_hub.push_remote_frame(client_id, &data);
                     }
                 }
                 Message::Close(_) => break,
@@ -595,7 +576,9 @@ async fn serve_authenticated(socket: WebSocket, state: AppState, client_id: u64)
         _ = (&mut recv_task) => send_task.abort(),
     }
 
-    cleanup_session(&state, client_id);
+    state.mic_hub.cleanup_remote_client(client_id);
+    // 手机断连后从路由器注销并同步前端设备快照。
+    state.router.on_phone_disconnect(client_id);
     state.memo.disconnect(client_id);
     if let Ok(mut senders) = state.senders.lock() {
         senders.remove(&client_id);
@@ -1181,469 +1164,36 @@ fn handle_mic_text(state: &AppState, client_id: u64, text: &str) {
     };
 
     match kind {
-        "mic.start" => handle_mic_start(state, client_id, &value),
-        "mic.stop" => handle_mic_stop(state, client_id, &value),
-        "mic.cancel" => handle_mic_cancel(state, &value),
-        // 手机上报「是否允许电脑遥控」与远程命令回执；桌面→手机方向由远端模块发起。
+        "mic.start" => state.mic_hub.start_remote(client_id, &value),
+        "mic.stop" => state.mic_hub.stop_remote(client_id, &value),
+        "mic.cancel" => state.mic_hub.cancel_any(&value),
+        // 手机上报「是否允许电脑遥控」与就绪态；桌面→手机方向由路由器发起。
         "mic.remote.status" => {
             let enabled = value.get("enabled").and_then(Value::as_bool).unwrap_or(false);
-            state.remote.status(client_id, enabled);
+            let standby = value.get("standby").and_then(Value::as_bool).unwrap_or(false);
+            let ready = value.get("ready").and_then(Value::as_bool).unwrap_or(enabled);
+            state
+                .router
+                .update_phone_status(client_id, enabled, standby, ready);
         }
-        "mic.remote.ack" => state.remote.on_ack(&value),
+        "mic.remote.ack" => {
+            let router = state.router.clone();
+            tokio::spawn(async move {
+                router.on_remote_ack(&value).await;
+            });
+        }
         // 录音电平：只用于顶部状态条的波形，不进广播、不落库。
         "mic.level" => {
             if let Some(level) = value.get("level").and_then(Value::as_u64) {
-                state.remote.on_level(level.min(100) as u8);
+                state.router.on_remote_level(level.min(100) as u8);
             }
         }
         _ => {}
     }
 }
 
-/// 同端重复 `mic.start` 时的处理策略。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StartAction {
-    /// 当前没有 active 会话，直接接受。
-    Accept,
-    /// 同一个客户端重新开始：以最新会话为准，旧会话中止。
-    Replace,
-    /// 另一个客户端正在录音：返回 session_busy，不抢会话。
-    Busy,
-}
-
-fn resolve_mic_start(active_owner: Option<u64>, client_id: u64) -> StartAction {
-    match active_owner {
-        None => StartAction::Accept,
-        Some(owner) if owner == client_id => StartAction::Replace,
-        Some(_) => StartAction::Busy,
-    }
-}
-
-fn handle_mic_start(state: &AppState, client_id: u64, value: &Value) {
-    let message = match MicStartMessage::from_value(value) {
-        Ok(message) => message,
-        Err(_) => {
-            send_json(state, mic_error(None, "bad_request"));
-            return;
-        }
-    };
-
-    let config = match state.asr_cloud.session_config() {
-        Ok(config) => config,
-        Err(error) => {
-            eprintln!("[mic] cloud not ready: {} ({})", error.code, error.message);
-            send_json(state, mic_error(Some(&message.session), error.code));
-            return;
-        }
-    };
-    let model = config.model.clone();
-    let pricing = asr_pricing::for_endpoint(&config.endpoint);
-    let cloud = bailian_asr::spawn(config, message.session.clone(), state.tx.clone());
-    let front_app = desktop_mic::front_app();
-
-    let replaced = {
-        let mut mic = state.mic.lock().unwrap();
-        let action = resolve_mic_start(mic.as_ref().map(|active| active.owner), client_id);
-        if action == StartAction::Busy {
-            drop(mic);
-            cloud.abort();
-            send_json(state, mic_error(Some(&message.session), "session_busy"));
-            return;
-        }
-
-        let old = if action == StartAction::Replace {
-            mic.take()
-        } else {
-            None
-        };
-        let old_session = old.as_ref().map(|active| active.session.clone());
-        if let Some(old) = old {
-            old.cloud.abort();
-        }
-
-        *mic = Some(ActiveMic {
-            owner: client_id,
-            session: message.session.clone(),
-            pcm: Vec::new(),
-            frames: 0,
-            last_sequence: 0,
-            started: Instant::now(),
-            front_app,
-            pricing,
-            cloud,
-        });
-        old_session
-    };
-
-    if let Some(old_session) = replaced {
-        println!(
-            "[mic] replaced stale session old={} new={}",
-            short_session(&old_session),
-            short_session(&message.session)
-        );
-        send_json(state, mic_state(&old_session, "cancelled"));
-    }
-
-    // 看门狗：正常路径手机会在 60 秒前发 stop；这里兜底「手机卡死/停止消息丢失」。
-    spawn_mic_watchdog(state, message.session.clone(), message.max_ms);
-
-    println!(
-        "[mic] start session={} engine=bailian model={model}",
-        short_session(&message.session)
-    );
-    send_json(
-        state,
-        json!({
-            "v": 1,
-            "type": "mic.ready",
-            "session": message.session,
-            "ts": now_ms(),
-        }),
-    );
-    send_json(state, mic_state(&message.session, "listening"));
-    state.remote.notify_listening();
-}
-
-fn handle_mic_stop(state: &AppState, client_id: u64, value: &Value) {
-    let Some(session) = value.get("session").and_then(Value::as_str) else {
-        return;
-    };
-    let Some(reason) = value
-        .get("reason")
-        .and_then(Value::as_str)
-        .and_then(MicStopReason::parse)
-    else {
-        send_json(state, mic_error(Some(session), "bad_request"));
-        return;
-    };
-
-    let active = {
-        let mut mic = state.mic.lock().unwrap();
-        match mic.as_ref() {
-            Some(active) if active.owner == client_id && active.session == session => mic.take(),
-            Some(_) => {
-                send_json(state, mic_error(Some(session), "session_mismatch"));
-                None
-            }
-            None => None,
-        }
-    };
-
-    let Some(active) = active else {
-        // 取消是安全方向：没有 active 时也广播一次 cancelled，清掉可能残留的浮层。
-        if reason == MicStopReason::Cancel {
-            send_json(state, mic_state(session, "cancelled"));
-        }
-        return;
-    };
-
-    println!(
-        "[mic] stop session={} frames={} bytes={} seq={} transcribe={}",
-        short_session(&active.session),
-        active.frames,
-        active.pcm.len(),
-        active.last_sequence,
-        reason.should_transcribe()
-    );
-
-    if reason.should_transcribe() {
-        send_json(state, mic_state(&active.session, "processing"));
-        state.remote.notify_processing();
-        let state = state.clone();
-        tokio::spawn(async move {
-            finish_session(state, active).await;
-        });
-    } else {
-        active.cloud.abort();
-        send_json(state, mic_state(&active.session, "cancelled"));
-        state.remote.notify_cancelled(Some(stop_reason_code(reason)));
-    }
-}
-
-/// 手机停止原因 → HUD 用的稳定错误码（只给前端做文案映射，不含内容）。
-fn stop_reason_code(reason: MicStopReason) -> &'static str {
-    match reason {
-        MicStopReason::Cancel => "user_cancel",
-        MicStopReason::Timeout => "timeout",
-        MicStopReason::Background => "background",
-        MicStopReason::Disconnect => "disconnect",
-        MicStopReason::MicLost => "mic_lost",
-        MicStopReason::Release => "release",
-    }
-}
-
-/// 人工取消当前录音：不限制 owner（桌面 UI 是另一个回环客户端），
-/// 也允许 session 已过期时兜底清理——取消是安全方向。
-fn handle_mic_cancel(state: &AppState, value: &Value) {
-    let requested = value.get("session").and_then(Value::as_str).unwrap_or("");
-
-    if let Some(active) = take_active(state, None) {
-        println!(
-            "[mic] host cancel session={}",
-            short_session(&active.session)
-        );
-        active.cloud.abort();
-        send_json(state, mic_state(&active.session, "cancelled"));
-        send_json(state, mic_cancel(&active.session, "desktop"));
-        state.remote.notify_cancelled(Some("desktop_cancel"));
-        return;
-    }
-
-    if requested.is_empty() {
-        return;
-    }
-
-    // 没有 active 也回一次：让可能卡住的桌面浮层/手机本地采集自愈。
-    send_json(state, mic_state(requested, "cancelled"));
-    send_json(state, mic_cancel(requested, "desktop"));
-}
-
-/// 取当前 active 会话；`expected` 非空时只在 session 匹配时取走。
-fn take_active(state: &AppState, expected: Option<&str>) -> Option<ActiveMic> {
-    let mut mic = state.mic.lock().unwrap();
-    let matches = mic
-        .as_ref()
-        .map(|active| expected.is_none_or(|session| active.session == session))
-        .unwrap_or(false);
-    if matches { mic.take() } else { None }
-}
-
-/// 看门狗：`maxMs + 3s` 内没等到 stop 就中止会话并广播权威取消。
-fn spawn_mic_watchdog(state: &AppState, session: String, max_ms: u32) {
-    let state = state.clone();
-    let delay = Duration::from_millis(u64::from(max_ms) + 3_000);
-    tokio::spawn(async move {
-        tokio::time::sleep(delay).await;
-        let Some(active) = take_active(&state, Some(&session)) else {
-            return;
-        };
-        println!(
-            "[mic] watchdog cancel session={}",
-            short_session(&active.session)
-        );
-        active.cloud.abort();
-        send_json(&state, mic_state(&active.session, "cancelled"));
-        send_json(&state, mic_cancel(&active.session, "timeout"));
-        state.remote.notify_cancelled(Some("timeout"));
-    });
-}
-
-struct SessionOutcome {
-    outcome: &'static str,
-    reason: Option<&'static str>,
-    text: Option<String>,
-    truncated: bool,
-    usage: Option<bailian_asr::CloudUsage>,
-}
-
-impl SessionOutcome {
-    fn failed(code: &'static str, usage: Option<bailian_asr::CloudUsage>) -> Self {
-        Self {
-            outcome: "failed",
-            reason: Some(code),
-            text: None,
-            truncated: false,
-            usage,
-        }
-    }
-}
-
-async fn finish_session(state: AppState, active: ActiveMic) {
-    let owner = active.owner;
-    let session = active.session.clone();
-    let started = Instant::now();
-    let expected = active.front_app;
-    let pricing = active.pricing;
-
-    active.cloud.stop();
-    let outcome = match active.cloud.wait().await {
-        Ok(transcript) => {
-            if let Some(usage) = transcript.usage.as_ref() {
-                // 只要百炼返回了 usage 就计费入账，即使后续插入失败/空结果。
-                state.usage.record(usage, pricing);
-            }
-            if transcript.text.trim().is_empty() {
-                SessionOutcome::failed("empty_transcript", transcript.usage)
-            } else {
-                match desktop_mic::insert_transcript(
-                    &state.clipboard,
-                    &transcript.text,
-                    transcript.truncated,
-                    expected.as_ref(),
-                ) {
-                    Ok(insert) => {
-                        // 只有真正插入成功才有可操作目标；结果卡片上的「回车/清空」
-                        // 会校验 owner、会话与 30 秒时效，再核对前台应用。
-                        if insert.outcome == "inserted" {
-                            if let Some(app) = expected.clone() {
-                                state.keys.record(owner, &session, app, Instant::now());
-                            }
-                        }
-                        SessionOutcome {
-                            outcome: insert.outcome,
-                            reason: insert.reason,
-                            text: Some(insert.text),
-                            truncated: insert.truncated,
-                            usage: transcript.usage,
-                        }
-                    }
-                    Err(failure) => {
-                        eprintln!(
-                            "[mic] insert failed: {} ({})",
-                            failure.code, failure.message
-                        );
-                        SessionOutcome::failed(failure.code, transcript.usage)
-                    }
-                }
-            }
-        }
-        Err(error) => {
-            eprintln!("[mic] cloud failed: {} ({})", error.code, error.detail);
-            SessionOutcome::failed(error.code, None)
-        }
-    };
-
-    let latency = started.elapsed().as_millis() as u64;
-    println!(
-        "[mic] result session={} engine=bailian outcome={} reason={} latency={}ms",
-        short_session(&session),
-        outcome.outcome,
-        outcome.reason.unwrap_or("ok"),
-        latency
-    );
-
-    let usage = outcome
-        .usage
-        .as_ref()
-        .and_then(|usage| serde_json::to_value(usage).ok());
-
-    send_json(
-        &state,
-        json!({
-            "v": 1,
-            "type": "mic.result",
-            "session": session,
-            "outcome": outcome.outcome,
-            "reason": outcome.reason,
-            "text": outcome.text,
-            "truncated": outcome.truncated,
-            "latencyMs": latency,
-            "usage": usage,
-            "ts": now_ms(),
-        }),
-    );
-    send_json(
-        &state,
-        mic_state(
-            &session,
-            if outcome.outcome == "failed" {
-                "error"
-            } else {
-                "delivered"
-            },
-        ),
-    );
-    state.remote.notify_result(outcome.outcome, outcome.reason);
-}
-
-fn handle_audio_frame(state: &AppState, client_id: u64, data: &[u8]) {
-    let frame = match mic_protocol::parse_audio_frame(data) {
-        Ok(frame) => frame,
-        Err(error) => {
-            println!("[mic] rejected frame: {error:?}");
-            return;
-        }
-    };
-
-    let mut mic = state.mic.lock().unwrap();
-    let Some(active) = mic.as_mut() else {
-        return;
-    };
-    if active.owner != client_id || active.session != frame.session_string() {
-        return;
-    }
-    if active.started.elapsed() > Duration::from_secs(MAX_SESSION_SECONDS) {
-        return;
-    }
-    if active.pcm.len() + frame.payload.len() > MAX_SESSION_BYTES {
-        return;
-    }
-
-    active.pcm.extend_from_slice(frame.payload);
-    active.frames += 1;
-    active.last_sequence = frame.sequence;
-    let _last_flag = frame.flags & 0x01;
-
-    if !active.cloud.send_frame(frame.payload.to_vec()) {
-        eprintln!("[mic] cloud session closed while forwarding audio");
-    }
-}
-
-fn cleanup_session(state: &AppState, client_id: u64) {
-    // 断开后不再允许该连接触发按键，避免目标记录过期后仍被复用。
-    state.keys.clear_owner(client_id);
-    // 手机断连后不再是「遥控目标」，否则快捷键会对着已断开的连接空发。
-    state.remote.disconnect(client_id);
-
-    let active = {
-        let mut mic = state.mic.lock().unwrap();
-        match mic.as_ref() {
-            Some(active) if active.owner == client_id => mic.take(),
-            _ => None,
-        }
-    };
-
-    if let Some(active) = active {
-        println!(
-            "[mic] session cancelled on disconnect session={}",
-            short_session(&active.session)
-        );
-        active.cloud.abort();
-        send_json(state, mic_state(&active.session, "cancelled"));
-    }
-}
-
 fn send_json(state: &AppState, value: Value) {
     let _ = state.tx.send(value.to_string());
-}
-
-fn mic_state(session: &str, state: &str) -> Value {
-    json!({
-        "v": 1,
-        "type": "mic.state",
-        "session": session,
-        "state": state,
-        "ts": now_ms(),
-    })
-}
-
-fn mic_error(session: Option<&str>, code: &str) -> Value {
-    json!({
-        "v": 1,
-        "type": "mic.error",
-        "session": session,
-        "code": code,
-        "ts": now_ms(),
-    })
-}
-
-/// 桌面端权威取消：手机/UI 收到后停止采集并清空录音状态。
-fn mic_cancel(session: &str, reason: &str) -> Value {
-    json!({
-        "v": 1,
-        "type": "mic.cancel",
-        "session": session,
-        "reason": reason,
-        "ts": now_ms(),
-    })
-}
-
-fn short_session(session: &str) -> &str {
-    session.get(0..8).unwrap_or("?")
-}
-
-fn system_message(text: String) -> String {
-    serde_json::json!({ "type": "system", "text": text }).to_string()
 }
 
 /// 连接/断开用：附带在线客户端数（可选字段，旧客户端忽略）。
@@ -1680,14 +1230,15 @@ fn now_ms() -> u64 {
 
 pub async fn start(
     app: AppHandle,
-    clipboard: Arc<ClipboardManager>,
     hook: Arc<HookBridge>,
     asr_cloud: Arc<AsrCloudState>,
-    usage: Arc<UsageStore>,
     token_usage: Arc<TokenUsageStore>,
     memo: Arc<MemoHub>,
     word: Arc<crate::word::desktop::WordHub>,
+    keys: Arc<KeyRegistry>,
+    mic_hub: Arc<MicSessionHub>,
     remote: Arc<RemoteMic>,
+    router: Arc<MicRouter>,
     pairing: Arc<PairingStore>,
 ) {
     let senders: Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<String>>>> =
@@ -1698,21 +1249,19 @@ pub async fn start(
         tx: hook.sender(),
         clients: Arc::new(AtomicUsize::new(0)),
         next_client: Arc::new(AtomicU64::new(1)),
-        mic: Arc::new(Mutex::new(None)),
-        clipboard,
+        mic_hub,
         hook,
         asr_cloud,
-        usage,
         token_usage,
         focus_limiter: Arc::new(FocusLimiter::focus()),
-        keys: Arc::new(KeyRegistry::new()),
+        keys,
         key_limiter: Arc::new(IntervalLimiter::with_interval(
             desktop_keys::KEY_MIN_INTERVAL,
         )),
         memo,
         word,
         senders,
-        remote,
+        router,
         pairing,
     };
     // 英语角的本地/对端变更要广播给其他已连接客户端。
@@ -2107,27 +1656,6 @@ mod tests {
             .is_none()
         );
         assert!(receiver.try_recv().is_err());
-    }
-
-    #[test]
-    fn mic_start_replaces_same_owner_and_rejects_other_clients() {
-        // 同端重复 start 属于客户端异常（快速连按/旧版本竞态）：以最新会话为准，
-        // 不能永远回 session_busy，否则手机 stop 会一直对不上桌面 active 会话。
-        assert_eq!(resolve_mic_start(None, 7), StartAction::Accept);
-        assert_eq!(resolve_mic_start(Some(7), 7), StartAction::Replace);
-        // 另一个客户端（另一台手机/网页）不抢当前会话。
-        assert_eq!(resolve_mic_start(Some(7), 8), StartAction::Busy);
-        assert_eq!(resolve_mic_start(Some(8), 7), StartAction::Busy);
-    }
-
-    #[test]
-    fn mic_cancel_payload_carries_session_and_reason() {
-        let payload = mic_cancel("session-1", "timeout");
-        assert_eq!(payload["v"], 1);
-        assert_eq!(payload["type"], "mic.cancel");
-        assert_eq!(payload["session"], "session-1");
-        assert_eq!(payload["reason"], "timeout");
-        assert!(payload["ts"].as_u64().unwrap() > 0);
     }
 }
 

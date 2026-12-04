@@ -54,6 +54,8 @@ export type RemoteMicStatus = {
   enabled: boolean;
   /** 后台待命服务是否已挂起：true 时手机切后台/锁屏也能开麦。 */
   standby?: boolean;
+  /** 此刻是否可立即响应快捷键（enabled && (standby || 前台宠物页)）；缺省时按 enabled 处理。 */
+  ready?: boolean;
   ts: number;
 };
 
@@ -134,6 +136,7 @@ export function isRemoteMicStatus(value: unknown): value is RemoteMicStatus {
     message.type === "mic.remote.status" &&
     typeof message.enabled === "boolean" &&
     (message.standby === undefined || typeof message.standby === "boolean") &&
+    (message.ready === undefined || typeof message.ready === "boolean") &&
     typeof message.ts === "number"
   );
 }

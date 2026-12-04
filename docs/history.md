@@ -177,3 +177,12 @@
 - 目标：把手机设置三级（D151）、浅色底 `#fcfcfc`（D150）与电脑端「全局监听」状态打进当日安装包。按 [发版 runbook](engineering/release.md) §4 同日重发沿用同一 tag，覆盖两个 asset；tag 不移动，仍指向 `e79d127`，说明里写明构建提交。
 - 过程：`scripts/package-release.sh` 先打安卓 release（aarch64，apksigner 证书 `CN=Sidekick`，SHA-256 `c25b5c04…`，与上一版相同，覆盖升级无需换 key），再打桌面 DMG（「Sidekick Dev」签名，未公证）；`publish-release.sh --dry-run` 预览后正式上传；说明用 `gh release edit` 手写（脚本对已存在的 release 不改说明）。
 - 证据：GitHub 上两个 asset 的 digest 与本地 sha256 一致：APK `f91d8dbc…`（16620114 字节），DMG `0471073b…`（23513818 字节）；APK 原生库与上一版内容不同（嵌入前端 chunk 由 `mobile-Ck8EnS14.js` 变为 `mobile-BTn-80zx.js`）；`hdiutil verify` 通过。未做：真机安装 release 包（真机当前是 debug 签名，覆盖安装会失败，需先卸载并清空 App 数据，待确认）；桌面 `/download/apk` 内嵌包哈希比对（需运行桌面端）。
+
+## 2026-12-04 · 桌面快捷键多来源麦克风路由与 macOS 本地采集（D154）
+
+- 目标：支持在电脑端按优先级自动选麦（`手机 > 外接耳机与麦 > 电脑内置`）或固定锁定某一只麦，手机离线/锁屏未待命时电脑可 0ms 降级用电脑麦完成百炼流式语音输入。
+- 改动：
+  - 协议与手机端：`protocol/README.md` 与 `remote-mic.ts` 扩展 `mic.remote.status` 可选 `ready`；`mobile/app.tsx` 结合 `standby || (!hidden && view === "pet")` 实时上报，`remote_mic.rs` 切后台未待命即时推 `ready=false` 并在后台重连恢复后补推。
+  - 会话解耦与原生采集：抽离 `mic_session.rs`（`SessionOwner::{Remote, Local}` 共用单会话锁/看门狗/百炼/落字/记账）；新增 `Info.plist`（`NSMicrophoneUsageDescription`）与 `desktop_audio.rs`（直调 macOS CoreAudio/AudioQueue/AVFoundation，零新增 Rust crate，含 `TransportType` 分类、`emic` 3.5mm 外接识别、热插拔监听、16kHz PCM16 采集与安全停机）。
+  - 路由器与界面：新增 `mic_router.rs`、`mic-routing-store.ts`、`mic-routing-panel.tsx`；改造 `hotkey.rs`、`mic_remote.rs`、`desktop_server.rs`、`mic_hud.rs`、`voice-settings.tsx`、`flow-hero.tsx`、`hotkey-card.tsx`；顶部 HUD 录音态直接展示短来源名。
+- 证据：Rust `cargo test --lib` 全量通过；前端 `pnpm typecheck && pnpm lint && pnpm test && pnpm build`、`check-docs`、`check-boundaries` 全部通过；macOS 真机权限弹窗、耳机热插拔、手机切后台 0ms 降级待人工实测验收。

@@ -207,7 +207,7 @@ impl HotkeyConfig {
     }
 }
 
-/// 送给 `mic_remote` 的动作。
+/// 送给 `mic_router` 的动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Trigger,
@@ -550,7 +550,7 @@ fn build_status(config: &HotkeyConfig) -> HotkeyStatus {
     }
 }
 
-/// 由 `mic_remote` 在会话开始/结束时同步，用于判断 Esc 是否该生效。
+/// 由 `mic_router` 在会话开始/结束时同步，用于判断 Esc 是否该生效。
 pub fn set_recording(app: &AppHandle, recording: bool) {
     if let Some(state) = app.try_state::<HotkeyState>() {
         if let Ok(mut detector) = state.detector.lock() {
@@ -642,7 +642,7 @@ fn forward(app: &AppHandle, event: &objc2_app_kit::NSEvent) {
 }
 
 fn dispatch(app: &AppHandle, action: Action) {
-    // 测试模式只验证「全局监听是否收到按键」，绝不启动手机录音。
+    // 测试模式只验证「全局监听是否收到按键」，绝不启动录音。
     if action == Action::Trigger {
         if let Some(state) = app.try_state::<HotkeyState>() {
             if state.take_test() {
@@ -654,14 +654,14 @@ fn dispatch(app: &AppHandle, action: Action) {
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let Some(remote) = app.try_state::<Arc<crate::mic_remote::RemoteMic>>() else {
+        let Some(router) = app.try_state::<Arc<crate::mic_router::MicRouter>>() else {
             return;
         };
-        let remote = remote.inner().clone();
+        let router = router.inner().clone();
         match action {
-            Action::Trigger => remote.on_trigger(),
-            Action::Release => remote.on_release(),
-            Action::Cancel => remote.on_cancel(),
+            Action::Trigger => router.on_trigger().await,
+            Action::Release => router.on_release().await,
+            Action::Cancel => router.on_cancel().await,
         }
     });
 }

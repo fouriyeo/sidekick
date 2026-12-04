@@ -87,6 +87,7 @@ impl AsrCloudState {
     pub fn save(&self, input: CloudAsrSaveInput) -> Result<CloudAsrStatus, String> {
         let mut next = self.snapshot();
         next.bailian = input.config;
+        asr_config::validate_context(&next.bailian.context)?;
         next.normalize();
         next.validate()?;
         next.consent_cloud = if input.consent {
@@ -182,6 +183,7 @@ impl AsrCloudState {
             max_sentence_silence_ms: settings.bailian.max_sentence_silence_ms,
             heartbeat: settings.bailian.heartbeat,
             keywords: settings.bailian.vocabulary.clone(),
+            context: settings.bailian.context.clone(),
         })
     }
 
@@ -230,6 +232,7 @@ impl AsrCloudState {
             max_sentence_silence_ms: draft.bailian.max_sentence_silence_ms,
             heartbeat: draft.bailian.heartbeat,
             keywords: draft.bailian.vocabulary.clone(),
+            context: draft.bailian.context.clone(),
         };
 
         match bailian_asr::probe(&session).await {

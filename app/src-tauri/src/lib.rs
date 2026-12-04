@@ -22,6 +22,9 @@ mod bailian_asr;
 mod clipboard_manager;
 #[cfg(desktop)]
 mod desktop_keys;
+/// 桌面端本地麦克风枚举、热插拔、权限与 16kHz 采集。
+#[cfg(desktop)]
+mod desktop_audio;
 #[cfg(desktop)]
 mod desktop_mic;
 #[cfg(desktop)]
@@ -43,6 +46,12 @@ mod mic_panel;
 /// 快捷键 → 手机录音的遥控层（只允许后端发起命令）。
 #[cfg(desktop)]
 mod mic_remote;
+/// 桌面端多来源麦克风路由器（手机 / 外接耳机 / 电脑内置）。
+#[cfg(desktop)]
+mod mic_router;
+/// 桌面端统一语音会话核（手机远端帧与本机采集帧共用）。
+#[cfg(desktop)]
+mod mic_session;
 #[cfg(mobile)]
 mod haptics;
 #[cfg(mobile)]
@@ -150,6 +159,24 @@ pub fn run() {
             let remote = mic_remote::RemoteMic::new(handle.clone());
             app.manage(remote.clone());
 
+            let keys = std::sync::Arc::new(desktop_keys::KeyRegistry::new());
+            let mic_hub = mic_session::MicSessionHub::new(
+                hook.sender(),
+                clipboard.clone(),
+                asr_cloud.clone(),
+                usage.clone(),
+                keys.clone(),
+            );
+            let router =
+                mic_router::MicRouter::new(handle.clone(), remote.clone(), mic_hub.clone());
+            mic_hub.attach_observer(std::sync::Arc::downgrade(&router)
+                as std::sync::Weak<dyn mic_session::SessionObserver>);
+            remote.attach_timeout_observer(std::sync::Arc::downgrade(&router)
+                as std::sync::Weak<dyn mic_remote::RemoteTimeoutObserver>);
+            router.start_device_watcher();
+            app.manage(mic_hub.clone());
+            app.manage(router.clone());
+
             // 配对鉴权：桌面生成一次性码 → 手机换长期 token；LAN WS 必须过这层。
             let pairing = std::sync::Arc::new(
                 pairing::PairingStore::new().map_err(std::io::Error::other)?,
@@ -176,14 +203,15 @@ pub fn run() {
 
             tauri::async_runtime::spawn(desktop_server::start(
                 handle.clone(),
-                clipboard,
                 hook,
                 asr_cloud,
-                usage,
                 token_usage,
                 memo,
                 word,
+                keys,
+                mic_hub,
                 remote,
+                router,
                 pairing,
             ));
 
@@ -289,6 +317,10 @@ pub fn run() {
             hotkey::hotkey_save,
             hotkey::hotkey_test_arm,
             hotkey::hotkey_test_disarm,
+            mic_router::mic_routing_status,
+            mic_router::mic_routing_save,
+            mic_router::mic_permission_request,
+            mic_router::mic_permission_open_settings,
             desktop_mic::accessibility_info,
             desktop_mic::accessibility_open_settings,
             desktop_mic::accessibility_request,

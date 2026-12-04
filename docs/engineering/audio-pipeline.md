@@ -2,20 +2,20 @@
 doc: engineering/audio-pipeline
 title: 麦克风音频链路方案
 status: active
-updated: 2026-11-08
+updated: 2026-12-04
 load: on-demand
 owner: engineering
 ---
 
 # 麦克风音频链路方案
 
-> 这篇回答：手机按住说话 → 局域网 → 桌面百炼转写 → 输入到当前应用的端到端链路，以及 macOS 文本输入与安全边界。
+> 这篇回答：手机按住说话与桌面快捷键多源采集（手机 / 外接耳机 / 电脑内置）→ 桌面百炼转写 → 输入到当前应用的端到端链路，以及 macOS 文本输入与安全边界。
 > 不包含：消息字段与二进制帧（见 [protocol-audio.md](./protocol-audio.md)）、百炼会话/Key/错误码/用量口径（见 [asr-cloud-bailian.md](./asr-cloud-bailian.md)）、产品规则与文案（见 [mic PRD](../prd/mic/PRD.md) / [SPEC](../prd/mic/SPEC.md)）。
-> 状态：云端唯一链路已实现（2026-11-02）；真实百炼账号、真机与用量统计验收待补。
+> 状态：手机云端链路与桌面多源路由（macOS AudioQueue + CoreAudio）已实现；真机/真窗口/耳机热插拔验收待补。
 
 ## 1. 范围与非目标
 
-**范围**：手机采集 16kHz 单声道 → 现有局域网 WS 通道 → 桌面实时转发百炼 → 流式回显中间文本 → 松手后只插入最终文本；全链路状态回传手机与桌面浮层。
+**范围**：手机采集 16kHz 单声道经局域网 WS，或桌面快捷键经 `mic_router.rs` 选择可用手机 / macOS 本地输入设备（`AudioQueue` 直接输出 16kHz PCM16） → `mic_session.rs` 单会话核实时转发百炼 → 流式回显中间文本 → 松手/停麦后落字；全链路状态回传手机与桌面 HUD。
 
 **非目标**：本机/离线转写（whisper 已下线）、多厂商云端 ASR、后台录音、录音历史/回放/落盘、蓝牙传输（P2）。
 
@@ -167,10 +167,17 @@ owner: engineering
 | --- | --- | --- | --- |
 | Android | `RECORD_AUDIO` | 首次按下前说明，再请求 | 引导系统设置；不能录音 |
 | Android | `INTERNET` | 已有 | 无 |
-| macOS | 辅助功能（自动输入） | 首次自动粘贴前说明 / 设置页请求 | 只复制；可重新授权并重新检测 |
-| macOS | 麦克风 | 不需要（桌面不采集） | — |
+| macOS | 辅助功能（自动输入 / 全局热键） | 首次自动粘贴或快捷键前引导 | 自动输入降级为仅复制 |
+| macOS | 麦克风（`NSMicrophoneUsageDescription`） | 自动/固定路由命中电脑本地麦或设置页主动授权时请求 | 提示未授权并提供系统设置入口；不影响手机麦克风继续使用 |
 
 不申请后台服务、通知、定位等无关权限。
+
+## 15. 桌面多来源路由与本地采集（macOS，D154）
+
+- **统一会话核（`mic_session.rs`）**：把会话所有权拆成 `SessionOwner::{Remote(client_id), Local}`，手机与电脑共用单会话互斥锁、63 秒看门狗、百炼流式、落字与用量记账（仅手机远端插入成功才登记 `KeyRegistry` 供结果卡片回车/清空）。
+- **设备归类与热插拔（`desktop_audio.rs`）**：直调 CoreAudio C FFI 枚举输入通道设备，`BuiltIn` + `emic`（3.5mm 有线麦）归入 `External`，其余 `BuiltIn` 归 `Builtin`；`Virtual` / `Aggregate` / `ContinuityCapture` 归入 `Virtual`（自动模式跳过、固定模式折叠可选）；监听 `dev#` / `dIn ` 并 150ms 防抖推送 `mic-routing-changed`。
+- **原生采集与停机**：`AudioQueueNewInput` 直接按 16kHz / 1ch / PCM16 分配 3×3200B（100ms）缓冲回调推帧与 RMS 电平；同步停机（`flush=true`）前先置 `enqueue=false` 再 `AudioQueueStop(queue, 0)` → `AudioQueueDispose(queue, 1)` → 释放上下文，避免音频线程重入挂起。
+- **0ms 降级与 HUD**：手机通过 `mic.remote.status` 上报实时 `ready`，`mic_router.rs` 按快捷键瞬间 O(1) 判定；遇 `standby_off` / `not_pet_page` 竞态拒单时在 `auto` 模式下立即刷新 `ready=false` 并回退下一本地麦；顶部 300×40 HUD 在 `listening` 态直接展示极短来源名（如 `手机` / `AirPods Pro` / `Mac 麦`）。
 
 ## 13. 测试计划
 

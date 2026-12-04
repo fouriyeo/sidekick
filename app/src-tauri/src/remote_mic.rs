@@ -32,6 +32,7 @@ const IDLE_FAIL: Duration = Duration::from_millis(3_000);
 const STOP_SUFFIX: &str = ".stop";
 
 struct Inner {
+    enabled: AtomicBool,
     standby: AtomicBool,
     /// 是否在宠物页/前台；后台且未待命时直接回 standby_off，不让桌面干等 2 秒。
     foreground: AtomicBool,
@@ -43,6 +44,7 @@ struct Inner {
 impl Inner {
     fn new() -> Self {
         Self {
+            enabled: AtomicBool::new(false),
             standby: AtomicBool::new(false),
             foreground: AtomicBool::new(true),
             reconnect_gen: AtomicU64::new(0),
@@ -553,6 +555,12 @@ pub fn is_standby(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
+pub fn set_enabled(app: &AppHandle, enabled: bool) {
+    if let Some(inner) = inner(app) {
+        inner.enabled.store(enabled, Ordering::Relaxed);
+    }
+}
+
 /// 后台 WebView 可能冻结；后台不要 emit，否则 Tauri 事件可能卡住 Rust 重连任务。
 pub fn is_foreground(app: &AppHandle) -> bool {
     inner(app)
@@ -602,6 +610,14 @@ fn spawn_reconnect(app: AppHandle, inner: Arc<Inner>) {
             };
             let _ = crate::mobile_client::connect_server(app.clone(), url, None).await;
             if crate::mobile_client::is_connected(&app) {
+                let enabled = inner.enabled.load(Ordering::Relaxed);
+                let standby = inner.standby.load(Ordering::Relaxed);
+                crate::mobile_client::push_remote_mic_status(
+                    &app,
+                    enabled,
+                    standby,
+                    enabled && standby,
+                );
                 return;
             }
         }
@@ -747,8 +763,14 @@ pub fn remote_mic_set_foreground(app: AppHandle, foreground: bool) {
         let url = crate::mobile_client::last_url(&app).unwrap_or_default();
         let _ = app.emit("conn", json!({ "online": online, "url": url }));
     } else if let Some(inner) = inner(&app) {
+        let connected = crate::mobile_client::is_connected(&app);
+        let standby = is_standby(&app);
+        // 未开后台待命时一进后台就声明 ready=false，让桌面零延迟切到本机麦，不用干等拒单。
+        if connected && !standby && inner.enabled.load(Ordering::Relaxed) {
+            crate::mobile_client::push_remote_mic_status(&app, true, false, false);
+        }
         // 前台时 connection-store 负责重连；切后台时如果已断线，交给 Rust。
-        if is_standby(&app) && !crate::mobile_client::is_connected(&app) {
+        if standby && !connected {
             spawn_reconnect(app.clone(), inner);
         }
     }

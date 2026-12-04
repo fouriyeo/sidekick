@@ -88,7 +88,7 @@ export function MobileApp() {
     void disableWebviewHaptics().catch(() => undefined);
   }, []);
 
-  // 电脑遥控开关：连上电脑时上报一次，用户改开关时再上报（桌面据此决定快捷键是否可用）。
+  // 电脑遥控开关：连上电脑时上报一次，开关/待命/所在页面/前后台变化时同步给桌面路由器。
   const remoteMicEnabled = usePetStore((state) => state.pet.settings.remoteMic);
   const remoteMicStandby = usePetStore((state) => state.pet.settings.remoteMicStandby);
   const connectionStatus = useConnectionStore((state) => state.status);
@@ -110,32 +110,57 @@ export function MobileApp() {
       }
       const status = await remoteMicStandbyStatus().catch(() => null);
       if (cancelled) return;
-      await sendRemoteMicStatus(remoteMicEnabled, Boolean(status?.standby)).catch(() => undefined);
+      const standby = Boolean(status?.standby);
+      standbyActiveRef.current = standby;
+      const onPetPage = useUiStore.getState().view === "pet";
+      const ready = remoteMicEnabled && (standby || (!document.hidden && onPetPage));
+      await sendRemoteMicStatus(remoteMicEnabled, standby, ready).catch(() => undefined);
     })();
     return () => {
       cancelled = true;
     };
   }, [connectionStatus, remoteMicEnabled, remoteMicStandby]);
 
-  // 告诉原生层前台/后台：后台且未待命时，桌面遥控直接回 standby_off，不让它干等 ack。
+  // 页面切换（离开或回到宠物页）：未开后台待命时实时刷新 ready，桌面 0ms 切换本机麦。
+  useEffect(() => {
+    if (connectionStatus !== "connected") return;
+    const standby = standbyActiveRef.current;
+    const ready = remoteMicEnabled && (standby || (!document.hidden && view === "pet"));
+    void sendRemoteMicStatus(remoteMicEnabled, standby, ready).catch(() => undefined);
+  }, [connectionStatus, remoteMicEnabled, view]);
+
+  // 告诉原生层前台/后台：后台且未待命时直接回 standby_off，并同步 ready=false。
   useEffect(() => {
     void remoteMicSetForeground(!document.hidden).catch(() => undefined);
     const onVisibility = () => {
       const visible = !document.hidden;
       void remoteMicSetForeground(visible).catch(() => undefined);
-      if (!visible) return;
       const settings = usePetStore.getState().pet.settings;
-      if (
-        useConnectionStore.getState().status === "connected" &&
-        settings.remoteMic &&
-        settings.remoteMicStandby
-      ) {
+      const connected = useConnectionStore.getState().status === "connected";
+      if (!connected) return;
+      if (!visible) {
+        const standby = standbyActiveRef.current;
+        void sendRemoteMicStatus(settings.remoteMic, standby, settings.remoteMic && standby).catch(
+          () => undefined,
+        );
+        return;
+      }
+      if (settings.remoteMic && settings.remoteMicStandby) {
         // 服务可能被系统回收；回前台补一次启动，再上报真实 standby。
         void (async () => {
           await remoteMicStandbyStart().catch(() => undefined);
           const status = await remoteMicStandbyStatus().catch(() => null);
-          await sendRemoteMicStatus(true, Boolean(status?.standby)).catch(() => undefined);
+          const standby = Boolean(status?.standby);
+          standbyActiveRef.current = standby;
+          const onPetPage = useUiStore.getState().view === "pet";
+          const ready = standby || onPetPage;
+          await sendRemoteMicStatus(true, standby, ready).catch(() => undefined);
         })();
+      } else {
+        const onPetPage = useUiStore.getState().view === "pet";
+        void sendRemoteMicStatus(settings.remoteMic, false, settings.remoteMic && onPetPage).catch(
+          () => undefined,
+        );
       }
     };
     document.addEventListener("visibilitychange", onVisibility);

@@ -82,6 +82,7 @@ export function installTauriMock(): void {
     maxSentenceSilenceMs: 800,
     heartbeat: true,
     vocabulary: ["异步", "剪贴板", "小跟班"] as string[],
+    context: "",
   };
   let cloudConsent = false;
   let cloudKeyMasked: string | null = null;

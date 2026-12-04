@@ -1,97 +1,82 @@
-import { Loader2, Plus, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { cn } from "cn";
+import { AlignLeft, ChevronDown, Loader2, Plus, Tags, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useCloudAsrStore } from "@/desktop/features/models/cloud-asr-store";
 import {
+  contextError,
+  MAX_CONTEXT_CHARS,
   MAX_KEYWORDS,
-  normalizeKeywordRows,
   validateKeywords,
 } from "@/desktop/features/models/keywords";
-import { ListActionRow, ListEmpty, ListGroup } from "@/desktop/shell/list";
+import { ListEmpty, ListGroup } from "@/desktop/shell/list";
 import { normalizeError } from "@/shared/lib/tauri";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
-
-type KeywordRow = {
-  id: number;
-  value: string;
-};
-
-/** 词列表 → 表单行；末尾永远补一个空行，方便继续输入。 */
-function makeRows(nextId: React.RefObject<number>, words: readonly string[]): KeywordRow[] {
-  const rows = words.map((value) => ({ id: nextId.current++, value }));
-  rows.push({ id: nextId.current++, value: "" });
-  return rows;
-}
+import { Textarea } from "@/shared/ui/textarea";
 
 /**
- * 设置 › 语音输入 › 关键词：一段可嵌进单页的分组列表，一行一个词；
- * 加号加一行，保存写入 asr.json。不做分组/启停/权重；
- * 录音时整份列表作为即时热词（权重 4）发送。
- *
- * 配置状态的读取由所在页面负责（本组件只读 store 的 status），
- * 读到了再初始化表单，避免把已有词覆盖成空表。
+ * 语音 › 专有名词（设计稿 D153）：热词 chips 直接增删 + 「补充说明·可选」折叠块。
+ * 热词 = run-task parameters.vocabulary；补充说明 = input.context（空不传）。
+ * 一个「保存」同时提交两者；配置读取由所在页面负责。
  */
 export function KeywordsPanel() {
   const status = useCloudAsrStore((state) => state.status);
   const loadError = useCloudAsrStore((state) => state.error);
   const saveKeywords = useCloudAsrStore((state) => state.saveKeywords);
+  const saveContext = useCloudAsrStore((state) => state.saveContext);
 
-  const nextId = useRef(1);
-
-  const [rows, setRows] = useState<KeywordRow[]>(() => makeRows(nextId, []));
+  const [words, setWords] = useState<string[]>([]);
   const [initialized, setInitialized] = useState(false);
-  const [focusId, setFocusId] = useState<number | null>(null);
+  const [newWord, setNewWord] = useState("");
+  const [context, setContext] = useState("");
+  const [ctxOpen, setCtxOpen] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialized) return;
-    // 等配置读完（或读取失败）再初始化，避免把已有词覆盖成空表。
+    // 等配置读完（或读取失败）再初始化，避免把已有词/补充说明覆盖成空。
     if (!status && !loadError) return;
-    setRows(makeRows(nextId, status?.config.vocabulary ?? []));
+    setWords(status?.config.vocabulary ?? []);
+    setContext(status?.config.context ?? "");
     setInitialized(true);
   }, [status, loadError, initialized]);
 
-  const keywords = normalizeKeywordRows(rows.map((row) => row.value));
+  const ctxChars = Array.from(context.trim()).length;
 
-  function updateRow(id: number, value: string) {
-    setRows((current) => current.map((row) => (row.id === id ? { ...row, value } : row)));
+  function touch() {
     setErrors([]);
     setSaved(null);
   }
 
-  function addRow() {
-    const id = nextId.current++;
-    setRows((current) => [...current, { id, value: "" }]);
-    setFocusId(id);
-    setSaved(null);
+  function addWord() {
+    const word = newWord.trim();
+    setNewWord("");
+    if (!word || words.includes(word) || words.length >= MAX_KEYWORDS) return;
+    setWords((current) => [...current, word]);
+    touch();
   }
 
-  function removeRow(id: number) {
-    setRows((current) => {
-      const next = current.filter((row) => row.id !== id);
-      return next.length > 0 ? next : [{ id: nextId.current++, value: "" }];
-    });
-    setFocusId(null);
-    setErrors([]);
-    setSaved(null);
+  function removeWord(word: string) {
+    setWords((current) => current.filter((item) => item !== word));
+    touch();
   }
 
   async function save() {
-    const problems = validateKeywords(keywords);
-    if (!problems.ok) {
-      setErrors(problems.errors);
+    const problems = validateKeywords(words);
+    const ctxProblem = contextError(context);
+    if (!problems.ok || ctxProblem) {
+      setErrors([...problems.errors, ...(ctxProblem ? [ctxProblem] : [])]);
       setSaved(null);
       return;
     }
-
     setSaving(true);
     setErrors([]);
     setSaved(null);
     try {
-      await saveKeywords(keywords);
-      setRows(makeRows(nextId, keywords));
+      await saveKeywords(words);
+      await saveContext(context.trim());
       setSaved("已保存");
     } catch (cause) {
       setErrors([`保存失败：${normalizeError(cause)}`]);
@@ -103,11 +88,11 @@ export function KeywordsPanel() {
   return (
     <div className="flex flex-col gap-2">
       <ListGroup
-        title="关键词"
+        title="专有名词"
         action={
           <div className="flex items-center gap-2">
             <span className="text-[13px] text-muted-foreground tabular-nums">
-              {keywords.length} / {MAX_KEYWORDS}
+              {words.length} / {MAX_KEYWORDS}
             </span>
             <Button
               type="button"
@@ -122,46 +107,103 @@ export function KeywordsPanel() {
         }
       >
         {!initialized ? (
-          <ListEmpty>正在读取关键词…</ListEmpty>
+          <ListEmpty>正在读取专有名词…</ListEmpty>
         ) : (
-          rows.map((row, index) => (
-            <div key={row.id} className="dsl-row">
-              <span
-                aria-hidden="true"
-                className="w-[22px] shrink-0 text-[13px] text-muted-foreground tabular-nums"
-              >
-                {index + 1}
-              </span>
-              <Input
-                value={row.value}
-                placeholder="输入关键词"
-                aria-label={`第 ${index + 1} 个关键词`}
-                // 新加的一行自动聚焦；其余行按普通输入框处理。
-                autoFocus={focusId === row.id}
-                className="min-w-0 flex-1"
-                onChange={(event) => updateRow(row.id, event.target.value)}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`删除第 ${index + 1} 行`}
-                onClick={() => removeRow(row.id)}
-              >
-                <X aria-hidden="true" className="size-3.5" />
-              </Button>
+          <>
+            <div className="flex flex-col gap-2.5 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span aria-hidden="true" className="dsl-tile bg-[var(--ios-orange)]">
+                  <Tags aria-hidden="true" className="size-[14px]" />
+                </span>
+                <span className="text-[15px] font-medium">热词</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {words.map((word) => (
+                  <span
+                    key={word}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 px-3 py-1 text-[13px] text-amber-700 dark:text-amber-300"
+                  >
+                    {word}
+                    <button
+                      type="button"
+                      aria-label={`删除 ${word}`}
+                      className="opacity-50 transition-opacity hover:opacity-100"
+                      onClick={() => removeWord(word)}
+                    >
+                      <X aria-hidden="true" className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  value={newWord}
+                  placeholder="加一个词，回车"
+                  aria-label="添加专有名词"
+                  className="min-w-0 flex-1"
+                  onChange={(event) => setNewWord(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      addWord();
+                    }
+                  }}
+                />
+                <Button type="button" variant="ghost" size="sm" onClick={addWord}>
+                  <Plus aria-hidden="true" className="size-3.5" />
+                  添加
+                </Button>
+              </div>
             </div>
-          ))
+
+            <div className="border-t border-[rgba(0,0,0,0.08)]">
+              <button
+                type="button"
+                className="dsl-row w-full"
+                onClick={() => setCtxOpen((open) => !open)}
+                aria-expanded={ctxOpen}
+              >
+                <span aria-hidden="true" className="dsl-tile bg-[var(--ios-teal)]">
+                  <AlignLeft aria-hidden="true" className="size-[14px]" />
+                </span>
+                <span className="min-w-0 flex-1 text-left text-[15px]">
+                  补充说明
+                  <span className="ml-1.5 text-[13px] text-muted-foreground">可选</span>
+                </span>
+                <ChevronDown
+                  aria-hidden="true"
+                  className={cn(
+                    "size-[17px] shrink-0 text-tertiary transition-transform",
+                    ctxOpen && "rotate-180",
+                  )}
+                  strokeWidth={2.5}
+                />
+              </button>
+              {ctxOpen && (
+                <div className="flex flex-col gap-1 border-t border-[rgba(0,0,0,0.08)] px-4 py-3">
+                  <Textarea
+                    value={context}
+                    rows={3}
+                    placeholder="不填也可以。填一段话帮助识别专有词，例如：我在祺元项目工作，同事叫洛柯。"
+                    aria-label="补充说明"
+                    onChange={(event) => {
+                      setContext(event.target.value);
+                      touch();
+                    }}
+                  />
+                  <div className="text-right text-[12px] text-muted-foreground tabular-nums">
+                    {ctxChars} / {MAX_CONTEXT_CHARS}
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
         )}
-        <ListActionRow disabled={!initialized} onClick={addRow}>
-          <Plus aria-hidden="true" className="size-3.5" />
-          加一行
-        </ListActionRow>
       </ListGroup>
 
       <div className="flex flex-col gap-1 px-1.5">
         <p className="text-[13px] leading-[1.45] text-muted-foreground">
-          关键词只在本机 asr.json 与百炼识别请求中使用，不写日志、不上传其他位置。
+          专有名词与补充说明只在本机 asr.json 与百炼识别请求中使用，不写日志、不上传其他位置。
         </p>
         {errors.slice(0, 4).map((message) => (
           <p key={message} role="alert" className="text-[13px] leading-[1.45] text-destructive">

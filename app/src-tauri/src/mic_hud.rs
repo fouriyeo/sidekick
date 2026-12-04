@@ -46,8 +46,22 @@ pub fn show(app: &AppHandle, payload: Value) {
         .and_then(Value::as_str)
         .unwrap_or("failed");
     let reason = payload.get("reason").and_then(Value::as_str);
+    let source = payload.get("source").and_then(Value::as_str);
     let feedback = feedback(state, reason);
-    mic_panel::show_status(app, feedback.tone.as_str(), &display_text(state, &feedback));
+    mic_panel::show_status(
+        app,
+        feedback.tone.as_str(),
+        &display_text_with_source(state, &feedback, source),
+    );
+}
+
+fn display_text_with_source(state: &str, feedback: &Feedback, source: Option<&str>) -> String {
+    if state == "listening" {
+        if let Some(source) = source.map(str::trim).filter(|s| !s.is_empty()) {
+            return source.to_string();
+        }
+    }
+    display_text(state, feedback)
 }
 
 /// 保持 D133 的单行胶囊：失败原因作为标题后的短句，放不下由 CSS 省略。
@@ -81,7 +95,8 @@ fn reason_feedback(reason: &str) -> Feedback {
         "cloud_timeout" => ("百炼响应超时", "再试一次"),
         "cloud_task_failed" => ("百炼识别失败", "再试一次"),
         "cloud_internal" => ("云端会话异常", "重启 App"),
-        "session_busy" => ("手机正在处理上一段", "等上一段"),
+        "session_busy" => ("上一条语音还没结束", "稍等片刻"),
+        "mic_open_failed" => ("无法打开麦克风", "检查设备"),
         "bad_request" | "session_mismatch" => ("语音会话出了点问题", "再试一次"),
         _ => ("这次没成功", "再试一次"),
     };
@@ -104,6 +119,12 @@ fn unavailable_feedback(reason: &str) -> Feedback {
         "permission_denied" => ("手机没给麦克风权限", "允许麦克风"),
         "audio_blocked" => ("手机需要先点一下屏幕", "点一下"),
         "no_phone" => ("未连接手机麦克风", "打开手机"),
+        "no_available_mic" => ("没有可用麦克风", "连接手机或设备"),
+        "pinned_phone_not_ready" => ("手机未就绪", "打开手机或待命"),
+        "pinned_device_offline" => ("锁定设备未连接", "检查耳机/麦克风"),
+        "mic_permission_denied" => ("缺少麦克风权限", "去语音页开启"),
+        "mic_permission_prompt" => ("需要麦克风权限", "请在弹窗允许"),
+        "desktop_capture_unsupported" => ("当前系统不支持电脑麦", "请连接手机"),
         _ => ("未连接手机麦克风", "打开手机"),
     };
     Feedback {
@@ -268,5 +289,33 @@ mod tests {
         let text = display_text("unavailable", &no_phone);
         assert!(text.starts_with("未连接手机麦克风 · "));
         assert!(!text.contains('\n'));
+    }
+
+    #[test]
+    fn listening_shows_short_source_when_provided() {
+        let listening = feedback("listening", None);
+        assert_eq!(
+            display_text_with_source("listening", &listening, Some("AirPods Pro")),
+            "AirPods Pro"
+        );
+        assert_eq!(
+            display_text_with_source("listening", &listening, Some("   ")),
+            "正在听"
+        );
+    }
+
+    #[test]
+    fn routing_unavailable_reasons_return_clear_feedback() {
+        let missing_perm = feedback("unavailable", Some("mic_permission_denied"));
+        assert_eq!(missing_perm.tone, Tone::Error);
+        assert!(missing_perm.title.contains("权限"));
+
+        let pinned_off = feedback("unavailable", Some("pinned_device_offline"));
+        assert_eq!(pinned_off.tone, Tone::Error);
+        assert!(pinned_off.title.contains("未连接"));
+
+        let open_failed = feedback("failed", Some("mic_open_failed"));
+        assert_eq!(open_failed.tone, Tone::Error);
+        assert!(open_failed.title.contains("麦克风"));
     }
 }

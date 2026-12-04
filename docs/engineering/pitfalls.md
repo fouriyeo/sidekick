@@ -217,3 +217,10 @@ owner: engineering
 - **分段滑块换行后整块拉高**：症状是选项超过一行（6 个变暗档位排成 3×2）时，白色选中块盖住两行。原因：滑块写死 `top: 3px; height: calc(100% - 6px)`，只按选中按钮的 left / width 定位，多行时高度就是整个控件。正确做法：滑块用选中按钮的 `offsetTop` / `offsetHeight` 定位，并把 top / height 放进过渡；能一行放下的（如 5 个常亮时长）直接 `grid-cols-5`，不要靠换行。
 - **文案写了但没对照实现**：症状是重置确认写着「外观、反馈与显示设置都会恢复默认」，而 `resetPet` 保留 `settings`，只清心情、精力和见面记录（PRD 写的也是「保留设置」）。原因：文案从旧页面带过来，没有对照代码。正确做法：写危险操作的说明前先对照行为（`resetPet` 与 PRD），并用测试锁住（`settings-page.test.tsx` 断言重置后设置保留）。
 - **真机连按返回键会退出应用**：症状是驱动脚本在根页面连按两次返回后，`adb shell pidof` 查不到进程。原因：根页面第一次返回只提示「再按一次退出」，2 秒内第二次返回会 `exitApp`。正确做法：多级返回的真机脚本从设置首页或宠物页开始数，宠物页之后最多再按一次；进程被退出后先 `am start` 再取新 pid，并重建 `adb forward`。
+
+## 19. 桌面本地麦克风采集与多源路由（D154，2026-12-04）
+
+- **CoreAudio `AudioBufferList` 64 位对齐不能按紧凑字节读**：症状是查询 `kAudioDevicePropertyStreamConfiguration` 时多通道设备通道数错乱或被误判为 0 通道输出设备。原因：C 端 `struct AudioBufferList` 为 `mNumberBuffers: UInt32`（4 字节）+ 4 字节对齐填充 + 含指针的 `AudioBuffer` 数组，在 64 位系统上第一个 `AudioBuffer` 从偏移 8 开始而非 4。正确做法：用 `u64` 缓冲区保证 8 字节对齐，从 `align_of::<AudioBuffer>()` 偏移读取 `AudioBuffer` 数组。
+- **AudioQueue 同步停机前必须先停掉缓冲重入**：症状是松开快捷键调用 `AudioQueueStop(queue, 0)` 同步冲出尾音时偶发卡住。原因：音频线程在 `AudioQueueStop(..., 0)` 期间仍会触发未消费完的回调，若回调继续调用 `AudioQueueEnqueueBuffer` 就可能重新往正在排空的队列塞缓冲。正确做法：`CaptureCtx` 把 `forward` 与 `enqueue` 拆成两个原子标志，同步停机先置 `enqueue=false`，等 `AudioQueueStop(queue, 0)` 返回再置 `forward=false`，随后在阻塞线程执行 `AudioQueueDispose(queue, 1)` 与释放上下文（绝不从音频回调线程内部调用 Stop/Dispose）。
+- **macOS 打包版缺少 `NSMicrophoneUsageDescription` 会触发 TCC 强杀**：症状是 `cargo test` 或命令行启动一切正常，打包成 `.app` 首次打开电脑麦克风直接崩溃退出。原因：macOS TCC 对受保护隐私硬件要求 `.app/Contents/Info.plist` 必须声明用途说明，缺字段会在请求授权/访问时由系统直接发送 `SIGABRT`。正确做法：在 `app/src-tauri/Info.plist` 声明 `NSMicrophoneUsageDescription`，由 Tauri macOS bundler 合并进产物。
+- **300×40 顶部 HUD 胶囊只剩约 82px 留给来源文案**：症状是在 `listening` 态拼接「AirPods Pro · 正在听」会被截断成看不出设备的半截词。原因：绿点、24 柱波形与计时器占满约三分之二胶囊宽度。正确做法：录音态有绿点与跳动波形即已表达「正在听」，胶囊文字直接放压缩后的极短来源名（如 `手机` / `AirPods Pro` / `Mac 麦`）。

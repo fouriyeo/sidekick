@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CloudAsrStatus, UsageStats } from "@/shared/lib/tauri";
 
@@ -32,12 +32,18 @@ const tauri = vi.hoisted(() => ({
   hotkeyTestDisarm: vi.fn(async () => undefined),
   requestAccessibility: vi.fn(async () => ({ trusted: true })),
   openAccessibilitySettings: vi.fn(async () => undefined),
+  getMicRoutingStatus: vi.fn(),
+  saveMicRouting: vi.fn(),
+  requestMicPermission: vi.fn(async () => undefined),
+  openMicPermissionSettings: vi.fn(async () => undefined),
+  subscribeMicRoutingChanged: () => () => {},
   normalizeError: (error: unknown) => (error instanceof Error ? error.message : String(error)),
 }));
 
 vi.mock("@/shared/lib/tauri", () => tauri);
 
 import { useCloudAsrStore } from "@/desktop/features/models/cloud-asr-store";
+import { useMicRoutingStore } from "@/desktop/features/models/mic-routing-store";
 import { useUsageStore } from "@/desktop/features/models/usage-store";
 import { VoicePage } from "./voice-page";
 
@@ -50,6 +56,7 @@ const CONFIG = {
   maxSentenceSilenceMs: 800,
   heartbeat: true,
   vocabulary: ["异步", "剪贴板"],
+  context: "",
 };
 
 function makeStatus(overrides: Partial<CloudAsrStatus> = {}): CloudAsrStatus {
@@ -92,13 +99,41 @@ function makeUsage(): UsageStats {
 
 async function renderVoicePage() {
   render(<VoicePage />);
-  await screen.findByLabelText("API Key");
+  await screen.findByText("你说话");
 }
 
 beforeEach(() => {
   useCloudAsrStore.getState().reset();
+  useMicRoutingStore.getState().reset();
   useUsageStore.getState().reset();
   vi.resetAllMocks();
+  tauri.getMicRoutingStatus.mockResolvedValue({
+    config: {
+      mode: "auto",
+      priority: ["phone", "external", "builtin"],
+      disabled: [],
+      pinned: null,
+    },
+    permission: "authorized",
+    platform: "macos",
+    phone: { connected: false, ready: false, standby: false, count: 0 },
+    devices: [
+      {
+        uid: "builtin",
+        name: "MacBook Pro 麦克风",
+        kind: "builtin",
+        isDefault: true,
+        seenOrder: 1,
+      },
+    ],
+    activeSummary: {
+      label: "MacBook Pro 麦克风",
+      shortLabel: "Mac 麦",
+      category: "builtin",
+      ready: true,
+      reason: null,
+    },
+  });
   tauri.getCloudAsrStatus.mockResolvedValue(makeStatus());
   tauri.saveCloudAsr.mockResolvedValue(makeStatus());
   tauri.saveCloudKeywords.mockResolvedValue(makeStatus());
@@ -109,6 +144,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useCloudAsrStore.getState().reset();
+  useMicRoutingStore.getState().reset();
   useUsageStore.getState().reset();
 });
 
@@ -123,22 +159,37 @@ describe("VoicePage 语音一级页", () => {
     expect(screen.queryByRole("button", { name: /返回/ })).toBeNull();
   });
 
-  it("页内三段：百炼 / 关键词 / 语音用量，按顺序排列且没有 push 子页", async () => {
+  it("页内结构：因果主卡 + 专有名词 + 折叠的连接/次要能力，页内不 push", async () => {
     await renderVoicePage();
 
-    const baiLian = await screen.findByRole("heading", { name: "百炼", level: 2 });
-    const keywords = await screen.findByRole("heading", { name: "关键词", level: 2 });
-    const usage = await screen.findByRole("heading", { name: "语音用量", level: 2 });
+    // 主卡因果叙事常驻。
+    expect(screen.getByText("你说话")).toBeInTheDocument();
+    expect(screen.getByText("转写文字")).toBeInTheDocument();
+    // 唯一日常调节杆：关键词热词。
+    const keywords = await screen.findByRole("heading", { name: "专有名词", level: 2 });
+    expect(await screen.findByText("异步")).toBeInTheDocument();
 
-    // DOM 顺序：百炼 → 关键词 → 语音用量。
+    // 连接与次要能力默认折叠成单行。
+    const routing = screen.getByRole("button", { name: /麦克风输入/ });
+    const conn = screen.getByRole("button", { name: /连接与模型/ });
+    expect(screen.getByRole("button", { name: /快捷键/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /手机备忘录/ })).toBeInTheDocument();
+    const usage = screen.getByRole("button", { name: /语音用量/ });
+    expect(screen.queryByLabelText("API Key")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "百炼", level: 2 })).toBeNull();
+
+    // 顺序：关键词 → 麦克风输入 → 连接 → 用量。
     expect(
-      baiLian.compareDocumentPosition(keywords) & Node.DOCUMENT_POSITION_FOLLOWING,
+      keywords.compareDocumentPosition(routing) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(keywords.compareDocumentPosition(usage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(routing.compareDocumentPosition(conn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(conn.compareDocumentPosition(usage) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // 三段内容都在同一页渲染（不是点进去的二级页）。
-    expect(screen.getByLabelText("模型")).toBeInTheDocument();
-    expect(await screen.findByLabelText("第 1 个关键词")).toHaveValue("异步");
-    expect(screen.getByRole("button", { name: "清空统计" })).toBeInTheDocument();
+    // 展开才渲染内容（不是 push 二级页）。
+    fireEvent.click(conn);
+    expect(await screen.findByLabelText("API Key")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "百炼", level: 2 })).toBeInTheDocument();
+    fireEvent.click(usage);
+    expect(await screen.findByRole("button", { name: "清空统计" })).toBeInTheDocument();
   });
 });
