@@ -201,3 +201,9 @@
 - 内嵌 APK：对运行中的桌面端 `GET /download/apk` 取到 16620114 字节，sha256 `f91d8dbc…`，与 `release/Sidekick-Android.apk` 及 GitHub release asset 三处一致 → status 里那条待验项关闭。
 - 真机（RMX3370 / Android 13，无线调试）：先 `adb install -r` 确认 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，卸载 debug 版（数据清空）后装 release APK（v3 签名 `686f0097`），启动进程存活、无 FATAL 日志；截图 `artifacts/device-qa/release-20261202-firstlaunch.png`（不入库）。配对端口 42113 与连接端口 41411 不同，踩坑记入 [pitfalls §12](engineering/pitfalls.md)。
 - 待办：真机是全新安装、数据为空，需重新扫桌面二维码配对（桌面设置 → 手机连接）；`/Applications` 里仍是未公证的 Dev 签名版，正式签名/公证未做。
+
+## 2026-12-04 · 「补充说明」空态一键填入场景模板（D156）
+
+- 目标：语音 › 专有名词 ›「补充说明」打开后是一片空白，用户不知道写什么；给一个可改可删的起点，但不做预填（`input.context` 是识别偏置通道，预填会让「可选」失真并让用户不知情地每次外发）。
+- 改动：`keywords-panel.tsx` 新增导出常量 `CONTEXT_TEMPLATE`（中文口述 + 少量英文术语 + 给 AI 编程助手写 prompt / 文档 / 注释 + 要求简洁书面、去口头禅），补充说明展开且为空时在计数左侧显示「填入常用模板」，点击即写入输入框，保存才生效；`docs/prd/mic/SPEC.md` 同步。
+- 证据：`pnpm typecheck` / `lint` / `build` 通过；`pnpm test` 119 files / 996 tests 全绿（新增 1 项用例）；`check-docs` 通过（仅 `visual.md` 300 行老警告）；决策记入 [decisions D156](decisions.md)。

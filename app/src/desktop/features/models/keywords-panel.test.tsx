@@ -14,7 +14,7 @@ const tauri = vi.hoisted(() => ({
 vi.mock("@/shared/lib/tauri", () => tauri);
 
 import { useCloudAsrStore } from "@/desktop/features/models/cloud-asr-store";
-import { KeywordsPanel } from "./keywords-panel";
+import { CONTEXT_TEMPLATE, KeywordsPanel } from "./keywords-panel";
 
 const STATUS: CloudAsrStatus = {
   configured: true,
@@ -105,5 +105,26 @@ describe("KeywordsPanel 专有名词", () => {
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("400");
     expect(tauri.saveCloudKeywords).not.toHaveBeenCalled();
+  });
+
+  it("补充说明空态可一键填入模板，填入后可改可清空", async () => {
+    await renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: /补充说明/ }));
+    const box = (await screen.findByLabelText("补充说明")) as HTMLTextAreaElement;
+    expect(box.value).toBe("");
+
+    fireEvent.click(screen.getByRole("button", { name: /填入常用模板/ }));
+    expect(box.value).toBe(CONTEXT_TEMPLATE);
+    expect(screen.queryByRole("button", { name: /填入常用模板/ })).toBeNull();
+
+    fireEvent.change(box, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: /填入常用模板/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /填入常用模板/ }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(tauri.saveCloudAsr).toHaveBeenCalledTimes(1));
+    expect(tauri.saveCloudAsr).toHaveBeenCalledWith(
+      expect.objectContaining({ config: expect.objectContaining({ context: CONTEXT_TEMPLATE }) }),
+    );
   });
 });

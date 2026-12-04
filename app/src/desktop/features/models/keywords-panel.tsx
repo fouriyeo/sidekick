@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { AlignLeft, ChevronDown, Loader2, Plus, Tags, X } from "lucide-react";
+import { AlignLeft, ChevronDown, Loader2, Plus, Sparkles, Tags, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useCloudAsrStore } from "@/desktop/features/models/cloud-asr-store";
 import {
@@ -13,6 +13,13 @@ import { normalizeError } from "@/shared/lib/tauri";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Textarea } from "@/shared/ui/textarea";
+
+/**
+ * 空态可一键填入的场景模板（D156）。刻意不预填：input.context 是识别偏置通道，
+ * 不是指令通道；预填会让「可选」失真，也会在用户不知情时每次都发出去。
+ */
+export const CONTEXT_TEMPLATE =
+  "我在做中文语音输入，会夹少量英文词汇，主要用来给 AI 编程助手写 prompt、写文档和代码注释。转写结果请保持简洁的书面表达，去掉「嗯、那个、就是说」这类无意义的停顿和口头禅。";
 
 /**
  * 语音 › 专有名词（设计稿 D153）：热词 chips 直接增删 + 「补充说明·可选」折叠块。
@@ -191,8 +198,24 @@ export function KeywordsPanel() {
                       touch();
                     }}
                   />
-                  <div className="text-right text-[12px] text-muted-foreground tabular-nums">
-                    {ctxChars} / {MAX_CONTEXT_CHARS}
+                  <div className="flex items-center gap-2">
+                    {!context.trim() && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setContext(CONTEXT_TEMPLATE);
+                          touch();
+                        }}
+                      >
+                        <Sparkles aria-hidden="true" className="size-3.5" />
+                        填入常用模板
+                      </Button>
+                    )}
+                    <div className="ml-auto text-[12px] text-muted-foreground tabular-nums">
+                      {ctxChars} / {MAX_CONTEXT_CHARS}
+                    </div>
                   </div>
                 </div>
               )}
