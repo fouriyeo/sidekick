@@ -12,8 +12,9 @@
 //!
 //! 纯判定逻辑（`Detector`）与 AppKit 解耦，单测不碰 UI。
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +27,10 @@ pub const EVENT_CHANGED: &str = "hotkey-changed";
 pub const EVENT_TESTED: &str = "hotkey-tested";
 /// 测试窗口时长；前端也会在同时间后提示失败。
 const TEST_WINDOW: Duration = Duration::from_secs(10);
+/// 普通键无 `KeyUp` 且无 repeat 时的超时兜底，防止漏收抬起事件后永久污染裸修饰键判定。
+const OTHER_KEY_TTL: Duration = Duration::from_secs(5);
+/// 裸修饰键丢失抬起事件、期间无任何其他按键时的陈旧判定阈值。
+const BARE_DOWN_STALE: Duration = Duration::from_secs(5);
 /// Esc 的硬件 keyCode（macOS）。
 const CANCEL_KEY_CODE: u16 = 53;
 
@@ -223,10 +228,10 @@ pub enum Action {
 pub struct Detector {
     config: HotkeyConfig,
     recording: bool,
-    bare_down: bool,
+    bare_down_at: Option<Instant>,
     bare_dirty: bool,
-    /// 当前按着的普通键（用来判断「先按着别的键再点修饰键」）。
-    others: std::collections::HashSet<u16>,
+    /// 当前按着的普通键与最后一次按下/重复的时间（用来判断「先按着别的键再点修饰键」及清理陈旧状态）。
+    others: HashMap<u16, Instant>,
     combo_down: bool,
 }
 
@@ -235,19 +240,42 @@ impl Detector {
         Self {
             config: config.normalized(),
             recording: false,
-            bare_down: false,
+            bare_down_at: None,
             bare_dirty: false,
-            others: std::collections::HashSet::new(),
+            others: HashMap::new(),
             combo_down: false,
         }
     }
 
     pub fn set_config(&mut self, config: HotkeyConfig) {
         self.config = config.normalized();
-        self.bare_down = false;
+        self.bare_down_at = None;
         self.bare_dirty = false;
         self.others.clear();
         self.combo_down = false;
+    }
+
+    /// 结合系统实时键态剔除已经抬起但漏收 `KeyUp` 的幽灵按键。
+    pub fn prune_released_others(&mut self, mut is_down: impl FnMut(u16) -> bool) {
+        if !self.others.is_empty() {
+            self.others.retain(|&code, _| is_down(code));
+        }
+    }
+
+    fn prune_stale_others(&mut self, now: Instant) {
+        self.others
+            .retain(|_, &mut pressed_at| now.saturating_duration_since(pressed_at) <= OTHER_KEY_TTL);
+    }
+
+    fn reconcile_bare_down(&mut self, mods: Mods) {
+        if self.bare_down_at.is_some() {
+            if let Binding::Bare { key } = self.config.binding {
+                if !key.is_down(mods) {
+                    self.bare_down_at = None;
+                    self.bare_dirty = false;
+                }
+            }
+        }
     }
 
     /// 录音状态只影响 Esc 是否生效。
@@ -256,7 +284,7 @@ impl Detector {
     }
 
     /// 修饰键状态变化（flagsChanged）：单键修饰键的按下/松开在这里看出来。
-    pub fn on_flags(&mut self, key_code: u16, mods: Mods, _now: Instant) -> Option<Action> {
+    pub fn on_flags(&mut self, key_code: u16, mods: Mods, now: Instant) -> Option<Action> {
         if !self.config.enabled {
             return None;
         }
@@ -264,25 +292,31 @@ impl Detector {
             return None;
         };
         if key_code != key.key_code() {
-            // 单键修饰键按住期间又按了另一个修饰键：不算点按。
-            if self.bare_down && is_modifier_key(key_code) {
+            if !key.is_down(mods) {
+                self.bare_down_at = None;
+                self.bare_dirty = false;
+            } else if self.bare_down_at.is_some() && is_modifier_key(key_code) {
+                // 单键修饰键按住期间又按了另一个修饰键：不算点按。
                 self.bare_dirty = true;
             }
             return None;
         }
 
         if key.is_down(mods) {
-            if self.bare_down {
-                return None;
+            if let Some(down_at) = self.bare_down_at {
+                if now.saturating_duration_since(down_at) <= BARE_DOWN_STALE {
+                    return None;
+                }
             }
-            self.bare_down = true;
+            self.prune_stale_others(now);
+            self.bare_down_at = Some(now);
             self.bare_dirty = !self.others.is_empty();
             None
         } else {
-            if !self.bare_down {
+            if self.bare_down_at.is_none() {
                 return None;
             }
-            self.bare_down = false;
+            self.bare_down_at = None;
             if self.bare_dirty {
                 self.bare_dirty = false;
                 return None;
@@ -298,11 +332,13 @@ impl Detector {
         mods: Mods,
         is_repeat: bool,
         pressed: bool,
-        _now: Instant,
+        now: Instant,
     ) -> Option<Action> {
         if !self.config.enabled {
             return None;
         }
+        self.reconcile_bare_down(mods);
+
         if key_code == CANCEL_KEY_CODE {
             if pressed && !is_repeat && self.recording {
                 return Some(Action::Cancel);
@@ -312,16 +348,14 @@ impl Detector {
 
         if !is_modifier_key(key_code) {
             if pressed {
-                if !is_repeat {
-                    self.others.insert(key_code);
-                }
+                self.others.insert(key_code, now);
             } else {
                 self.others.remove(&key_code);
             }
         }
 
         // 单键修饰键按住期间按了别的键 → 这次按不算点按（⌘C / ⌘V 不误触发）。
-        if self.bare_down {
+        if self.bare_down_at.is_some() {
             self.bare_dirty = true;
         }
 
@@ -468,7 +502,7 @@ pub fn init(app: &AppHandle) {
     app.manage(HotkeyState::new(config.clone()));
 
     #[cfg(target_os = "macos")]
-    install_monitors(app);
+    ensure_monitors_installed(app);
 
     #[cfg(not(target_os = "macos"))]
     let _ = (app, config);
@@ -476,6 +510,9 @@ pub fn init(app: &AppHandle) {
 
 #[tauri::command]
 pub fn hotkey_status(app: AppHandle, state: tauri::State<'_, HotkeyState>) -> HotkeyStatus {
+    #[cfg(target_os = "macos")]
+    ensure_monitors_installed(&app);
+
     let config = state
         .detector
         .lock()
@@ -514,6 +551,9 @@ pub fn hotkey_save(
     if let Ok(mut detector) = state.detector.lock() {
         detector.set_config(config.clone());
     }
+    #[cfg(target_os = "macos")]
+    ensure_monitors_installed(&app);
+
     let status = build_status(&config);
     let _ = app.emit(EVENT_CHANGED, status.clone());
     Ok(status)
@@ -522,7 +562,9 @@ pub fn hotkey_save(
 fn build_status(config: &HotkeyConfig) -> HotkeyStatus {
     let trusted = crate::desktop_mic::accessibility_trusted();
     let platform = std::env::consts::OS.to_string();
-    let listening = cfg!(target_os = "macos") && MONITORS_INSTALLED.load(Ordering::SeqCst);
+    let listening = cfg!(target_os = "macos")
+        && trusted
+        && GLOBAL_MONITOR_INSTALLED.load(Ordering::SeqCst);
     let hint = if !cfg!(target_os = "macos") {
         Some("快捷键目前只在 macOS 桌面端可用。".to_string())
     } else if config.enabled && !trusted {
@@ -559,29 +601,62 @@ pub fn set_recording(app: &AppHandle, recording: bool) {
     }
 }
 
-static MONITORS_INSTALLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static LOCAL_MONITOR_INSTALLED: AtomicBool = AtomicBool::new(false);
+static GLOBAL_MONITOR_INSTALLED: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "macos")]
-fn install_monitors(app: &AppHandle) {
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventSourceKeyState(state_id: i32, key: u16) -> bool;
+}
+
+#[cfg(target_os = "macos")]
+fn key_is_physically_down(key_code: u16) -> bool {
+    // kCGEventSourceStateCombinedSessionState = 0
+    unsafe { CGEventSourceKeyState(0, key_code) }
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_monitors_installed(app: &AppHandle) {
+    let local_ok = LOCAL_MONITOR_INSTALLED.load(Ordering::SeqCst);
+    let global_ok = GLOBAL_MONITOR_INSTALLED.load(Ordering::SeqCst);
+    let trusted = crate::desktop_mic::accessibility_trusted();
+    if local_ok && (global_ok || !trusted) {
+        return;
+    }
+
+    if objc2_foundation::MainThreadMarker::new().is_some() {
+        install_monitors_on_main_thread(app);
+    } else {
+        let app_for_main = app.clone();
+        let _ = app.clone().run_on_main_thread(move || {
+            if install_monitors_on_main_thread(&app_for_main) {
+                let config = app_for_main
+                    .try_state::<HotkeyState>()
+                    .and_then(|state| {
+                        state
+                            .detector
+                            .lock()
+                            .ok()
+                            .map(|detector| detector.config.clone())
+                    })
+                    .unwrap_or_default();
+                let _ = app_for_main.emit(EVENT_CHANGED, build_status(&config));
+            }
+        });
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn install_monitors_on_main_thread(app: &AppHandle) -> bool {
     use std::ptr::NonNull;
-    use std::sync::Once;
 
     use block2::StackBlock;
     use objc2_app_kit::{NSEvent, NSEventMask};
 
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let mask = NSEventMask::FlagsChanged | NSEventMask::KeyDown | NSEventMask::KeyUp;
+    let mask = NSEventMask::FlagsChanged | NSEventMask::KeyDown | NSEventMask::KeyUp;
 
-        // 全局：其它 App 在前台。系统会 copy 这个 block，所以 StackBlock 出栈也安全。
-        let global_app = app.clone();
-        let global = StackBlock::new(move |event: NonNull<NSEvent>| {
-            forward(&global_app, unsafe { event.as_ref() });
-        });
-        let allowed =
-            NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global).is_some();
-
+    if !LOCAL_MONITOR_INSTALLED.load(Ordering::SeqCst) {
         // 本地：本 App 在前台时。必须原样返回事件，不能吞键。
         let local_app = app.clone();
         let local = StackBlock::new(move |event: NonNull<NSEvent>| {
@@ -590,15 +665,38 @@ fn install_monitors(app: &AppHandle) {
         });
         let local_token =
             unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &local) };
-
+        let ok = local_token.is_some();
         // 监听器生命周期与 App 相同：token 必须一直活着，所以刻意不释放。
         std::mem::forget(local_token);
-        if !allowed {
-            eprintln!("[hotkey] 全局键盘监听未生效：检查「辅助功能」授权");
+        LOCAL_MONITOR_INSTALLED.store(ok, Ordering::SeqCst);
+    }
+
+    let mut global_newly_installed = false;
+    if !GLOBAL_MONITOR_INSTALLED.load(Ordering::SeqCst) {
+        let trusted = crate::desktop_mic::accessibility_trusted();
+        if trusted {
+            // 全局：其它 App 在前台。系统会 copy 这个 block，所以 StackBlock 出栈也安全。
+            let global_app = app.clone();
+            let global = StackBlock::new(move |event: NonNull<NSEvent>| {
+                forward(&global_app, unsafe { event.as_ref() });
+            });
+            let global_token =
+                NSEvent::addGlobalMonitorForEventsMatchingMask_handler(mask, &global);
+            let allowed = global_token.is_some();
+            // 全局监听器 token 同样需保持存活，防止被释放。
+            std::mem::forget(global_token);
+            GLOBAL_MONITOR_INSTALLED.store(allowed, Ordering::SeqCst);
+            if !allowed {
+                eprintln!("[hotkey] 全局键盘监听未生效：检查「辅助功能」授权");
+            }
+            eprintln!("[hotkey] 键盘监听已安装（global={allowed}）");
+            global_newly_installed = allowed;
+        } else {
+            eprintln!("[hotkey] 全局键盘监听暂未安装：缺少「辅助功能」授权");
         }
-        MONITORS_INSTALLED.store(allowed, std::sync::atomic::Ordering::SeqCst);
-        eprintln!("[hotkey] 键盘监听已安装（global={allowed}）");
-    });
+    }
+
+    global_newly_installed
 }
 
 #[cfg(target_os = "macos")]
@@ -628,6 +726,7 @@ fn forward(app: &AppHandle, event: &objc2_app_kit::NSEvent) {
             return;
         };
         if kind == NSEventType::FlagsChanged {
+            detector.prune_released_others(key_is_physically_down);
             detector.on_flags(key_code, mods, now)
         } else if kind == NSEventType::KeyDown {
             detector.on_key(key_code, mods, event.isARepeat(), true, now)
@@ -860,5 +959,109 @@ mod tests {
         let text = serde_json::to_string(&combo(TriggerMode::Hold)).unwrap();
         assert!(text.contains("\"kind\":\"combo\""));
         assert!(text.contains("\"keyCode\""));
+    }
+
+    #[test]
+    fn ghost_other_key_pruned_by_os_state_does_not_block_bare_tap() {
+        let mut detector = Detector::new(bare(BareKey::RightCommand));
+        let now = Instant::now();
+        // 只有 KeyDown 没有 KeyUp（例如锁屏/安全输入/焦点切换丢了抬起事件）
+        detector.on_key(8, Mods::default(), false, true, now);
+
+        // OS 反馈 8 号键已物理松开
+        detector.prune_released_others(|_| false);
+
+        assert_eq!(detector.on_flags(54, command(true), now), None);
+        assert_eq!(
+            detector.on_flags(54, command(false), now),
+            Some(Action::Trigger)
+        );
+    }
+
+    #[test]
+    fn still_held_other_key_survives_prune_and_blocks_bare_tap() {
+        let mut detector = Detector::new(bare(BareKey::RightCommand));
+        let now = Instant::now();
+        detector.on_key(8, Mods::default(), false, true, now);
+
+        // OS 确认 8 号键此刻仍物理按住
+        detector.prune_released_others(|code| code == 8);
+
+        assert_eq!(detector.on_flags(54, command(true), now), None);
+        assert_eq!(detector.on_flags(54, command(false), now), None);
+    }
+
+    #[test]
+    fn stale_other_key_expires_without_key_up() {
+        let mut detector = Detector::new(bare(BareKey::RightCommand));
+        let t0 = Instant::now();
+        detector.on_key(8, Mods::default(), false, true, t0);
+
+        let later = t0 + OTHER_KEY_TTL + Duration::from_secs(1);
+        assert_eq!(detector.on_flags(54, command(true), later), None);
+        assert_eq!(
+            detector.on_flags(54, command(false), later),
+            Some(Action::Trigger)
+        );
+    }
+
+    #[test]
+    fn repeating_other_key_stays_fresh_and_blocks_bare_tap() {
+        let mut detector = Detector::new(bare(BareKey::RightCommand));
+        let t0 = Instant::now();
+        detector.on_key(8, Mods::default(), false, true, t0);
+
+        // 长按期间系统持续发 is_repeat=true 刷新时间戳，总时长超过 TTL 也不算陈旧
+        let t_repeat = t0 + Duration::from_secs(3);
+        detector.on_key(8, Mods::default(), true, true, t_repeat);
+        let t_press_mod = t_repeat + Duration::from_secs(3);
+        assert_eq!(detector.on_flags(54, command(true), t_press_mod), None);
+        assert_eq!(detector.on_flags(54, command(false), t_press_mod), None);
+    }
+
+    #[test]
+    fn missed_bare_release_heals_on_next_plain_key_or_other_modifier() {
+        let mut detector = Detector::new(bare(BareKey::RightCommand));
+        let t0 = Instant::now();
+        // 1) 模拟 ⌘C 期间丢失了 Command 的抬起事件（C 正常抬起）
+        detector.on_flags(54, command(true), t0);
+        detector.on_key(8, command(true), false, true, t0);
+        detector.on_key(8, command(true), false, false, t0);
+
+        // 解锁后按任意不带 Command 掩码的键 → bare_down_at 与 bare_dirty 立即自愈
+        detector.on_key(0, Mods::default(), false, true, t0);
+        detector.on_key(0, Mods::default(), false, false, t0);
+        assert_eq!(detector.on_flags(54, command(true), t0), None);
+        assert_eq!(
+            detector.on_flags(54, command(false), t0),
+            Some(Action::Trigger)
+        );
+
+        // 2) 模拟 ⌃⌘Q 锁屏同时丢失普通键与修饰键抬起事件：
+        // 先经其他修饰键 flagsChanged 自愈 bare_down_at，再在下次 FlagsChanged 时经系统键态清理幽灵键
+        detector.on_flags(54, command(true), t0);
+        detector.on_key(12, command(true), false, true, t0);
+        detector.on_flags(59, Mods::default(), t0);
+        detector.prune_released_others(|_| false);
+        assert_eq!(detector.on_flags(54, command(true), t0), None);
+        assert_eq!(
+            detector.on_flags(54, command(false), t0),
+            Some(Action::Trigger)
+        );
+    }
+
+    #[test]
+    fn stale_bare_down_after_missed_release_recovers_on_first_tap() {
+        let mut detector = Detector::new(bare(BareKey::RightCommand));
+        let t0 = Instant::now();
+        // 按下 Command 后系统进入锁屏/Touch ID 解锁，未收到松开事件，期间也无其他按键
+        detector.on_flags(54, command(true), t0);
+
+        let later = t0 + BARE_DOWN_STALE + Duration::from_secs(1);
+        assert_eq!(detector.on_flags(54, command(true), later), None);
+        assert_eq!(
+            detector.on_flags(54, command(false), later),
+            Some(Action::Trigger)
+        );
     }
 }

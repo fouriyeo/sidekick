@@ -204,6 +204,8 @@ owner: engineering
 - **`Connecting`/`Processing` 不能静默忽略按键**：为了避免抖动建第二个会话可以不下发命令，但必须显示「正在连接/识别中」；否则用户看到的就是「时灵时不灵」。
 - **测试键位必须只检测、不录音**：测试模式用截止时间（不是裸 bool）抑制下一次 Trigger，并只发 `hotkey-tested`；否则前端崩溃/关闭后测试标记会吞掉真实快捷键，或者用户点「测试」却意外开麦。测试提示不要写「录音测试」。
 - **安全输入会吞全局按键**：macOS 密码框/部分密码管理器开启 Secure Input 时，NSEvent 全局 monitor 收不到事件；设置卡必须显示该提示。只能用「测试键位」区分「电脑没收到」与「手机没响应」，不能靠猜。
+- **裸修饰键判重入不能盲信 `KeyDown/KeyUp` 配对**：症状是绑定右 Command 等裸修饰键时用着用着突然完全无反应（HUD 也不弹），而在设置里关掉再重开快捷键开关立刻恢复。原因：为了剔除「先按住普通键再按修饰键」，`Detector.others` 只靠 `KeyUp` 删除键码，但 macOS 在锁屏（`⌃⌘Q`）、密码框触发安全输入、切应用或焦点切换时常丢失 `KeyUp`（甚至连同 `FlagsChanged` 抬起一起丢失），导致 `others` 残留幽灵键、`bare_dirty` 恒为 true，只能靠 `hotkey_save -> set_config` 清状态才恢复。正确做法：收到 `FlagsChanged` 时结合 `CGEventSourceKeyState` 剔除系统确认已抬起的键，配合按键时间戳 TTL 与 `mods` 状态自愈。
+- **`NSEvent` 全局监听句柄必须 `forget` 且支持补授权重装**：症状是启动后才在系统设置开启「辅助功能」时全局热键仍不生效、必须重启 App，或仅保留 local monitor token 而丢弃 global monitor token。原因：`install_monitors` 包在 `Once` 里且未 `forget` 全局 monitor 返回值。正确做法：用 `LOCAL_MONITOR_INSTALLED` / `GLOBAL_MONITOR_INSTALLED` 分别记录并在主线程按需补装，两个 token 均 `std::mem::forget`。
 
 ## 17. 前台应用识别与「焦点已变」（2026-12-01）
 
