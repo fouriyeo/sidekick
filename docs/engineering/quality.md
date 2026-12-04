@@ -92,7 +92,17 @@ owner: qa
 - `artifacts/` 整个目录已 gitignore（`/artifacts/`），随时 `rm -rf artifacts/*` 清空，下次跑 QA 自动重建；不要往里提交任何文件。
 - 过程截图不要落在仓库根、`docs/`、`app/`、`release/`；`screenshots/` 只放 README 那 4 张，改 UI 后重生成并随该次提交入库。
 - 真机截图别再写 `/tmp/screen.png`（互相覆盖）：统一 `scripts/device-shot.sh memo-c-gesture`，跑完会打印 PNG 路径。
-- 走查结论写进 [status.md](../status.md) 的待验收项或对应 `ACCEPTANCE.md`；截图只是本地证据，不进仓库。
+
+### 5.2 验证证据分级：什么时候才截图
+
+| 档 | 典型改动 | 做法 | 贴给人看 |
+| --- | --- | --- | --- |
+| L0–L1 命令与断言 | 文案、常量、校验、排序取数、配置脚本、文档、协议字段；既有卡片里加一行/按钮/开关、显隐与计数 | `typecheck / lint / test / build` + `check-*.mjs`；组件测试按 `role` / `aria-label` 断言，必要时 CDP 读值与尺寸但**不出图** | 只报结论 |
+| L2 截图存档 | 新视觉结构、首屏与默认页、列宽档位、深浅主题、空态与极端数据、动效与滚动玻璃 | `qa-desktop-ios.mjs` / `qa-memo.mjs`，图落 `artifacts/` | 默认不贴，待拍板时 1–2 张 |
+| L3 真窗口 / 真机 | 窗口级效果（vibrancy、交通灯、拖动区、sticky 玻璃）、系统行为（权限、触感、返回键） | `pnpm tauri dev` / 真机目检 | 由人看，不代劳 |
+
+- 判据是「用户第一眼看到的像素变了没有」，不是改动大小：既有样式里加一个按钮 = L0–L1，结论条调对比度 = L2。
+- 截图是本地证据不是交付物：落 `artifacts/`，结论写进 [status.md](../status.md) 或 `ACCEPTANCE.md`；不必为「验证按钮存在」起 headless Chrome，也不要把 L0 的活干成 68 张 QA。
 
 ## 6. 测试数据
 

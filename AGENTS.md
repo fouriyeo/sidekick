@@ -87,6 +87,7 @@ scripts/device-shot.sh [名字]     # 真机截图 → artifacts/device-qa/
 3. 手机：`scripts/build-android.sh && scripts/install-android.sh`，真机确认自动发现→连接→收发；UI 用 `scripts/qa-memo.mjs` 与浏览器 `?role=mobile`（320/390 × 浅深）。
 4. 无头验证：`docs/setup.md`「WebView 远程调试」用 CDP 调命令 + `scripts/device-shot.sh` 截图（落 `artifacts/device-qa/`）。
 5. 改协议：`protocol/README.md`、Rust、两端解析三处同步；改完跑文档与边界检查。
+6. 证据分级（[quality.md](./docs/engineering/quality.md) §5.2）：文案/逻辑/单测能断言的只跑命令、不截图；截图只落 `artifacts/`，外观待拍板时才贴给人。
 
 ## 7. 最常踩的 10 个坑（详情见 `docs/engineering/pitfalls.md`）
 
