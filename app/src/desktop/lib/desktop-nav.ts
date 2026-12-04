@@ -12,7 +12,8 @@ import { AudioLines, Clipboard, Gauge, Languages, NotebookPen, Settings } from "
  * 最近一次语音）全是「应用自检」，读完不改变用户接下来的动作——服务坏了当场
  * 就能感觉到、AI 状态在 DSH 里、语音结果已经落在光标处。真正需要出手的信号
  * （服务未启动 / AI 等你决定）收进侧栏一行。
- * 默认页 / 兜底页 = 用量（同日定：打开窗口第一眼要是一块看板，能回答「这两天花了多少」）。
+ * 默认页 / 兜底页 = 剪贴板（D155：D143 的用量首屏是报表，与「外设」定位反向，且菜单栏
+ * 看板已经承担「扫一眼」；剪贴板首屏第一条是结论条，直接回答「现在有什么值得取」）。
  * 旧视图 id 仍是 `content`（`?view=content` / `?view=clipboard` 两个别名都落到它）。
  */
 export type DesktopView = "content" | "memo" | "usage" | "voice" | "settings" | "words";
@@ -106,9 +107,9 @@ const VIEW_ALIASES: Record<string, DesktopRoute> = {
   messages: { view: "settings", section: "messages" },
   accessibility: { view: "settings", section: "accessibility" },
   about: { view: "settings", section: "about" },
-  // 「概览」与会话列表已下线（D143），旧链接回默认页用量。
-  overview: { view: "usage", section: "root" },
-  sessions: { view: "usage", section: "root" },
+  // 「概览」与会话列表已下线（D143），旧链接回默认页（D155 起是剪贴板）。
+  overview: { view: "content", section: "root" },
+  sessions: { view: "content", section: "root" },
 };
 
 function isSettingsSection(value: string | null): value is SettingsSection {
@@ -122,9 +123,9 @@ function isSettingsSection(value: string | null): value is SettingsSection {
   );
 }
 
-/** 浏览器开发时可用 ?view=voice 或 ?view=settings&section=hook 直接打开；生产构建恒为用量。 */
+/** 浏览器开发时可用 ?view=voice 或 ?view=settings&section=hook 直接打开；生产构建恒为剪贴板。 */
 export function initialRoute(): DesktopRoute {
-  const fallback: DesktopRoute = { view: "usage", section: "root" };
+  const fallback: DesktopRoute = { view: "content", section: "root" };
   if (!import.meta.env.DEV || typeof window === "undefined") return fallback;
 
   const params = new URLSearchParams(window.location.search);

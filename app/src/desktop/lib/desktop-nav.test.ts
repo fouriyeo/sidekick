@@ -45,16 +45,16 @@ describe("桌面一级导航", () => {
     expect(viewForShortcut("5")).toBe(byShortcut.get("⌘5"));
   });
 
-  it("默认页与兜底页都是用量看板（D143 删概览）", () => {
-    expect(initialRoute()).toEqual({ view: "usage", section: "root" });
+  it("默认页与兜底页都是剪贴板（D155，取代 D143 的用量）", () => {
+    expect(initialRoute()).toEqual({ view: "content", section: "root" });
   });
 
-  it("旧 ?view=overview / ?view=sessions 回落到用量", () => {
+  it("旧 ?view=overview / ?view=sessions 回落到默认页剪贴板", () => {
     window.history.pushState({}, "", "/?view=overview");
-    expect(initialRoute().view).toBe("usage");
+    expect(initialRoute().view).toBe("content");
 
     window.history.pushState({}, "", "/?view=sessions");
-    expect(initialRoute().view).toBe("usage");
+    expect(initialRoute().view).toBe("content");
   });
 
   it("?view=words 落到英语角一级页", () => {

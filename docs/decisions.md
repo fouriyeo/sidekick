@@ -848,3 +848,14 @@
 - 原因：此前快捷键只能遥控手机，手机不在或锁屏未待命时电脑无法独立语音输入；同时为遵守 [dependency-policy.md](./dependency-policy.md) 原生优先原则，macOS 本地枚举、热插拔监听、权限与 16kHz PCM16 采集全部直调系统 `CoreAudio` / `AudioToolbox` (`AudioQueue`) / `AVFoundation`，不新增 `cpal` 等 Rust 音频依赖。
 - 边界：桌面本地采集仅支持 macOS（补充 `app/src-tauri/Info.plist` 的 `NSMicrophoneUsageDescription`），其它桌面平台走安全桩降级；不改变手机按住胶囊与百炼流式 ASR 协议，手机内部顶部/底部选麦（[mic-selection.md](./engineering/mic-selection.md)）保持正交；顶部 300×40 HUD 录音态显示极短来源名（如 `手机` / `AirPods Pro` / `Mac 麦`）。
 - 证据：新增 `mic_session`、`desktop_audio`、`mic_router`、`mic_hud` 单元测试及 `mic-routing-panel.test.tsx` / `voice-settings.test.tsx` / `voice-page.test.tsx` / `flow-hero.test.tsx` / `app.test.tsx`；真机 macOS 首次权限弹窗、耳机热插拔实时切换、手机切后台 0ms 降级与打包 `Info.plist` 待人工验收。
+
+## D155 · 桌面默认页由「用量」改为「剪贴板」：首屏放结论条，不放报表（2026-12-04）｜生效
+
+- 决策：默认页与兜底页从「用量」改成「剪贴板」。一级 6 个、排序与快捷键都不动（剪贴板 ⌘1 / 备忘录 ⌘2 / 用量 ⌘3 / 语音 ⌘4 / 英语角 ⌘5 / 设置 ⌘6）；旧链接 `?view=overview` / `?view=sessions` 跟着落到剪贴板。取消 D143 的「默认页 = 用量看板」。
+- 剪贴板页重排：**结论条**（最新一条：来源 · 相对时间 · 两行正文 · 一键复制）→ 搜索 → 「历史」（列表从第二条起，不重复最新一条）→ **记录设置**（折叠一行沉底）。最新一条按 `lastUsedAt` 取最大值，不取 `items[0]`（Rust 侧置顶排在最前）。
+- 新增页头「隐私模式」：手动开关、`localStorage` 记忆；开启后正文模糊、来源与时间保留，给共享屏幕 / 录屏用。不做屏幕捕获自动检测（macOS 上不可靠）。
+- 原因：D143 的用量首屏是「事后核对」的报表，与定位（手机 = 电脑外设，价值发生在「语音 → 光标」）反向；「扫一眼花了多少」已由菜单栏看板承担；早上冷启动常是「¥0.00 / 0 会话」，把沉默读成故障，也撞 P3 零焦虑与反原则「不做效率仪表盘」。剪贴板本身被 D143 否掉的理由是「一个要用户自己判断有没有要取的列表」——结论条正是对这个理由的正面回应。
+- 三份并行评审的共识：用量不该占首屏；大改排序收益低（现顺序本就是频率降序），错配只在默认页。
+- 边界：只改桌面的默认页与剪贴板页内部结构；不新建「今日」页、不做「恢复上次页」、不动用量 / 备忘录 / 语音 / 英语角，也不改快捷键。
+- 代价：习惯先看用量的人被打断一次（⌘3 仍直达）；剪贴板正文进入首屏，共享屏幕前需手动开隐私模式；结论条让「记录设置」多点一次才能展开。
+- 证据：`pnpm typecheck` / `lint` / `build` 通过；`pnpm test` 116 files / 986 tests 全绿（`desktop-nav`、`app`、`clipboard-section` 同步到新默认页与折叠设置，新增隐私模式用例）；`node scripts/qa-desktop-ios.mjs` 68 张截图，无横向溢出 / 控制台错误；深浅主题与 1180 / 960 两档目检通过（截图在 `artifacts/desktop-ios-qa/`）。视觉稿与规格留在 `artifacts/design-review/`。

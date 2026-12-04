@@ -318,6 +318,41 @@ html[data-theme="dark"] .desktop-ios .dsl-flat,
   pointer-events: none;
 }
 
+/* 结论条（D155）：首屏回答「现在有什么值得取」，比列表高一整级 */
+.dsl-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 15px 16px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+
+.dsl-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--card-highlight);
+  pointer-events: none;
+}
+
+.dsl-hero-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--signal);
+}
+
+.dsl-hero[data-private="true"] p {
+  filter: blur(5px);
+  opacity: 0.55;
+  user-select: none;
+}
+
 /* 行：52 高、按下微缩、hover 浅面上色；分隔线内缩到文字起点 */
 .dsl-row {
   position: relative;

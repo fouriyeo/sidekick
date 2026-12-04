@@ -93,11 +93,11 @@ function pressShortcut(key: string) {
   fireEvent.keyDown(window, { key, metaKey: true });
 }
 
-describe("DesktopApp 简约 iOS 外壳（D143 删概览）", () => {
-  it("默认用量（看板块），侧栏 5 个入口 + 底部设置，正常运行时不显示状态行", () => {
+describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板）", () => {
+  it("默认剪贴板（结论条），侧栏 5 个入口 + 底部设置，正常运行时不显示状态行", () => {
     render(<DesktopApp />);
 
-    expect(screen.getByText("usage-page")).toBeInTheDocument();
+    expect(screen.getByText("content-page")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "主导航" });
     expect(
       within(nav)
@@ -168,8 +168,8 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览）", () => {
 
     fireEvent.keyDown(input, { key: "2", metaKey: true });
 
-    // 停在默认页（用量），没有跳到 ⌘2 的备忘录。
-    expect(screen.getByText("usage-page")).toBeInTheDocument();
+    // 停在默认页（剪贴板），没有跳到 ⌘2 的备忘录。
+    expect(screen.getByText("content-page")).toBeInTheDocument();
     input.remove();
   });
 
@@ -214,15 +214,15 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览）", () => {
     expect(screen.queryByRole("button", { name: /^AI/ })).toBeNull();
   });
 
-  it("旧 ?view=overview 与 ?view=sessions 都回默认页用量", () => {
+  it("旧 ?view=overview 与 ?view=sessions 都回默认页剪贴板", () => {
     window.history.pushState({}, "", "/?view=overview");
     render(<DesktopApp />);
-    expect(screen.getByText("usage-page")).toBeInTheDocument();
+    expect(screen.getByText("content-page")).toBeInTheDocument();
 
     cleanup();
     window.history.pushState({}, "", "/?view=sessions");
     render(<DesktopApp />);
-    expect(screen.getByText("usage-page")).toBeInTheDocument();
+    expect(screen.getByText("content-page")).toBeInTheDocument();
   });
 
   it("开发环境 ?view=memo 落到备忘录一级页", () => {
