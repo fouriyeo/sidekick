@@ -463,7 +463,7 @@ pub async fn connect_server(
     println!("[mobile] connected to {url}");
     // 后台待命由 Rust 保活：先补发 status（桌面重新登记），再做可能卡住的 WebView emit。
     if crate::remote_mic::is_standby(&app) {
-        let _ = send_remote_mic_status(app.clone(), true, Some(true));
+        let _ = send_remote_mic_status(app.clone(), true, Some(true), Some(true));
     }
     if crate::remote_mic::is_foreground(&app) {
         let _ = app.emit("conn", serde_json::json!({ "online": true, "url": url }));
