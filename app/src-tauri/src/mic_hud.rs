@@ -10,6 +10,7 @@
 
 use serde_json::Value;
 use tauri::AppHandle;
+use tokio::sync::broadcast;
 
 use crate::mic_panel;
 
@@ -52,7 +53,79 @@ pub fn show(app: &AppHandle, payload: Value) {
         app,
         feedback.tone.as_str(),
         &display_text_with_source(state, &feedback, source),
+        success_chip(state),
     );
+}
+
+/// 落字成功后胶囊右端的短标签；有转写文字时才显示（见 `mic_panel` 的 HTML）。
+fn success_chip(state: &str) -> &'static str {
+    match state {
+        "delivered" => "已输入",
+        "copied" => "已复制",
+        _ => "",
+    }
+}
+
+/// 订阅 WS 广播，把 `mic.partial` / `mic.result` 的文字喂给顶部胶囊。
+///
+/// 只做展示：不参与丢帧、不改 generation、不改变频/落字任何链路。
+/// 胶囊没显示（手机自己录音）时 `set_text` 会直接丢弃。
+pub fn watch(app: &AppHandle, tx: broadcast::Sender<String>) {
+    let app = app.clone();
+    let mut rx = tx.subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let raw = match rx.recv().await {
+                Ok(raw) => raw,
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            };
+            match parse_transcript(&raw) {
+                Some(TranscriptFrame::Partial {
+                    confirmed,
+                    tentative,
+                }) => mic_panel::set_text(&app, &confirmed, &tentative),
+                Some(TranscriptFrame::Final { text }) => mic_panel::set_final_text(&app, &text),
+                None => {}
+            }
+        }
+    });
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum TranscriptFrame {
+    Partial { confirmed: String, tentative: String },
+    Final { text: String },
+}
+
+/// `confirmed` 是「已定稿的句子」，`text` 是「已定稿 + 当前句」。
+/// 老消息没有 `confirmed` 时整段当当前句（不高亮）。
+fn parse_transcript(raw: &str) -> Option<TranscriptFrame> {
+    let value: Value = serde_json::from_str(raw).ok()?;
+    match value.get("type").and_then(Value::as_str)? {
+        "mic.partial" => {
+            let text = value.get("text").and_then(Value::as_str)?;
+            if text.is_empty() {
+                return None;
+            }
+            let confirmed = value.get("confirmed").and_then(Value::as_str).unwrap_or("");
+            let tentative = text.strip_prefix(confirmed).unwrap_or(text);
+            Some(TranscriptFrame::Partial {
+                confirmed: confirmed.to_string(),
+                tentative: tentative.to_string(),
+            })
+        }
+        "mic.result" => {
+            let text = value.get("text").and_then(Value::as_str)?;
+            if text.trim().is_empty() {
+                return None;
+            }
+            Some(TranscriptFrame::Final {
+                text: text.to_string(),
+            })
+        }
+        _ => None,
+    }
 }
 
 fn display_text_with_source(state: &str, feedback: &Feedback, source: Option<&str>) -> String {
@@ -317,5 +390,45 @@ mod tests {
         let open_failed = feedback("failed", Some("mic_open_failed"));
         assert_eq!(open_failed.tone, Tone::Error);
         assert!(open_failed.title.contains("麦克风"));
+    }
+
+    #[test]
+    fn splits_confirmed_prefix_from_current_sentence() {
+        let raw = r#"{"v":1,"type":"mic.partial","session":"s","rev":2,"text":"你好世界","confirmed":"你好","sentence":2,"ts":1}"#;
+        assert_eq!(
+            parse_transcript(raw),
+            Some(TranscriptFrame::Partial {
+                confirmed: "你好".to_string(),
+                tentative: "世界".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn treats_whole_text_as_current_when_confirmed_missing() {
+        let raw = r#"{"v":1,"type":"mic.partial","session":"s","rev":1,"text":"你好","sentence":1,"ts":1}"#;
+        assert_eq!(
+            parse_transcript(raw),
+            Some(TranscriptFrame::Partial {
+                confirmed: String::new(),
+                tentative: "你好".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn keeps_final_text_and_ignores_other_messages() {
+        let raw = r#"{"v":1,"type":"mic.result","session":"s","text":"你好世界。","outcome":"inserted"}"#;
+        assert_eq!(
+            parse_transcript(raw),
+            Some(TranscriptFrame::Final {
+                text: "你好世界。".to_string()
+            })
+        );
+        assert_eq!(
+            parse_transcript(r#"{"v":1,"type":"mic.status","state":"listening"}"#),
+            None
+        );
+        assert_eq!(parse_transcript(r#"{"v":1,"type":"mic.result","text":"   "}"#), None);
     }
 }

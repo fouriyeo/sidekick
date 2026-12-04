@@ -65,6 +65,7 @@ mod imp {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
 
+    use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
@@ -77,7 +78,9 @@ mod imp {
 
     use super::{ScreenRect, panel_origin, pick_screen_index};
 
-    const W: f64 = 300.0;
+    /// 窗口按**最大宽度**固定，胶囊在 200–460 之间自己撑开（透明背景，撑开是纯 CSS 过渡）。
+    /// 窗口宽度就等于胶囊上限，不再额外留透明边。
+    const W: f64 = 460.0;
     const H: f64 = 40.0;
     /// 距屏幕 `visibleFrame` 上沿的逻辑像素（`visibleFrame` 已自动避开各屏菜单栏与刘海）。
     const VISIBLE_TOP_GAP: f64 = 12.0;
@@ -96,37 +99,94 @@ mod imp {
     /// 设计稿 A（胶囊）：与手机端 `voice-waveform.tsx` 同一套逻辑——
     /// 24 根柱子、历史向右滚动、居中伸缩、50ms 采样。
     const HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8"><style>
-    html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0e131b;
-      -webkit-user-select:none;user-select:none}
-    .pill{height:100%;display:flex;align-items:center;justify-content:center;gap:9px;padding:0 14px;
-      box-sizing:border-box;border-radius:20px;
-      background:linear-gradient(180deg,rgba(38,45,58,.92) 0%,rgba(27,33,43,.94) 100%);
-      border:.5px solid rgba(255,255,255,.07);
-      font:12.5px/1 -apple-system,"PingFang SC",sans-serif;color:#e9eef5}
+    html,body{margin:0;padding:0;height:100%;overflow:hidden;background:transparent;
+      -webkit-user-select:none;user-select:none;
+      display:flex;align-items:center;justify-content:center}
+    /* 窗口是固定最大宽 + 透明；真正可见的胶囊自己从 300 撑到 540。
+       宽度用 CSS 过渡，逐字更新只是不断改目标值，所以看起来是"慢慢撑开"。 */
+    .pill{height:40px;width:300px;display:flex;align-items:center;justify-content:center;
+      gap:9px;padding:0 14px;box-sizing:border-box;border-radius:20px;
+      background:linear-gradient(180deg,rgba(38,45,58,.94) 0%,rgba(27,33,43,.96) 100%);
+      border:.5px solid rgba(255,255,255,.08);
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.05);
+      font:12.5px/1 -apple-system,"PingFang SC",sans-serif;color:#e9eef5;
+      white-space:nowrap;overflow:hidden}
     .dot{width:7px;height:7px;border-radius:50%;background:#5fd6a4;
       box-shadow:0 0 8px rgba(95,214,164,.7);flex:none}
     .t{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-      min-width:0;flex:0 1 auto}
-    .wave{display:none;align-items:center;gap:2px;height:24px;flex:none}
+      min-width:0;flex:0 1 auto;max-width:150px}
+    /* 文字区：不溢出左对齐；溢出锚右 + 行首渐隐 */
+    .txt{display:none;flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;
+      justify-content:flex-start}
+    .txt.tail{justify-content:flex-end;
+      -webkit-mask-image:linear-gradient(90deg,transparent 0,rgba(0,0,0,1) 12%);
+      mask-image:linear-gradient(90deg,transparent 0,rgba(0,0,0,1) 12%)}
+    .inner{flex:none;white-space:nowrap}
+    .inner .u{color:#7f8da0}
+    .wave{display:none;align-items:center;gap:2px;height:24px;flex:none;width:38px;overflow:hidden}
     .pill[data-state="listening"] .wave{display:flex}
-    .wave i{width:3px;height:24px;border-radius:2px;background:#5fd6a4;
+    .wave i{width:3px;height:24px;border-radius:2px;background:#5fd6a4;flex:none;
       transform-origin:center;transform:scaleY(.12);transition:transform 75ms linear}
     .time{display:none;font:600 12px/1 ui-monospace,monospace;color:#8b99ab;
       min-width:38px;text-align:right;flex:none}
-    .pill[data-state="listening"] .time{display:block}
+    .chip{display:none;flex:none;font:600 10.5px/1 -apple-system,"PingFang SC",sans-serif;
+      color:#8ff0c4;background:rgba(95,214,164,.14);border:.5px solid rgba(95,214,164,.32);
+      padding:4px 7px;border-radius:9px;white-space:nowrap}
+    .chip.on{display:block}
     .pill[data-state="wait"] .dot{background:#fbbf24;box-shadow:0 0 10px rgba(251,191,36,.9)}
     .pill[data-state="error"] .dot{background:#ff5a5f;box-shadow:0 0 10px rgba(255,90,95,.9)}
     </style></head><body>
     <div class="pill" id="pill" data-state="wait">
-      <span class="dot"></span><span class="t" id="t">正在准备…</span>
+      <span class="dot"></span>
       <span class="wave" id="wave"></span>
+      <span class="t" id="t">正在准备…</span>
+      <span class="txt" id="txt"><span class="inner" id="inner"></span></span>
       <span class="time" id="time">00:00</span>
+      <span class="chip" id="chip"></span>
     </div>
     <script>
-      const BARS = 24;
+      const BARS = 8;
       const wave = document.getElementById('wave');
       for (let i = 0; i < BARS; i++) wave.appendChild(document.createElement('i'));
       const bars = Array.from(wave.children);
+      const pill = document.getElementById('pill');
+      const labelEl = document.getElementById('t');
+      const txtEl = document.getElementById('txt');
+      const innerEl = document.getElementById('inner');
+      const timeEl = document.getElementById('time');
+      const chipEl = document.getElementById('chip');
+
+      const MIN_W = 200;
+      const MAX_W = 460;
+      const GAP = 9;
+      const PAD = 14;
+
+      // 宽度用 rAF 插值而不是 CSS transition：逐字更新时过渡会一直落后，
+      // 文字就被胶囊右边缘裁掉；插值每帧追 35%，几十毫秒内贴住目标。
+      let curW = MIN_W;
+      let targetW = MIN_W;
+      let widthAnimating = false;
+
+      function animateWidth() {
+        const delta = targetW - curW;
+        if (Math.abs(delta) < 0.5) {
+          curW = targetW;
+          pill.style.width = curW.toFixed(1) + 'px';
+          widthAnimating = false;
+          return;
+        }
+        curW += delta * 0.35;
+        pill.style.width = curW.toFixed(1) + 'px';
+        requestAnimationFrame(animateWidth);
+      }
+
+      function setWidth(px) {
+        targetW = px;
+        if (!widthAnimating) {
+          widthAnimating = true;
+          requestAnimationFrame(animateWidth);
+        }
+      }
 
       let started = Date.now();
       let latest = 0.08;
@@ -134,7 +194,13 @@ mod imp {
       const history = new Array(BARS).fill(0.08);
       let lastSample = 0;
 
-      function paint() {
+      // 渲染状态：hasText 决定"文字模式"还是"文案模式"，其余全部由这两个值推出。
+      let hasText = false;
+      let state = 'wait';
+      let text = '正在准备…';
+      let chip = '';
+
+      function paintWave() {
         bars.forEach((el, i) => {
           const value = history[i] || 0;
           // 与手机端同款：每根柱子有一点固定的形状差异，不会整块一起跳。
@@ -150,7 +216,7 @@ mod imp {
           const value = idle ? 0.08 : latest;
           history.push(value);
           history.shift();
-          paint();
+          paintWave();
         }
         requestAnimationFrame(tick);
       }
@@ -158,17 +224,92 @@ mod imp {
 
       setInterval(() => {
         const s = Math.floor((Date.now() - started) / 1000);
-        document.getElementById('time').textContent =
+        timeEl.textContent =
           String(Math.floor(s / 60)).padStart(2,'0') + ':' + String(s % 60).padStart(2,'0');
       }, 250);
 
+      // 波形固定 8 根、宽度和右边计时一致（38），左右对称重心才稳。
+      const WAVE_W = 38;
+
+      // 除文字以外的固定占位（含它们与文字之间的 gap）。
+      function fixedWidth() {
+        const showChip = state === 'success' && hasText && !!chip;
+        let items = 1;
+        let w = 7;
+        if (state === 'listening') {
+          w += WAVE_W;
+          w += 38;
+          items += 2;
+        }
+        if (showChip) {
+          w += chipEl.offsetWidth;
+          items += 1;
+        }
+        return PAD * 2 + w + GAP * items;
+      }
+
+      function textWidth() {
+        return hasText ? innerEl.scrollWidth + 2 : Math.min(150, labelEl.scrollWidth);
+      }
+
+      function render() {
+        pill.dataset.state = state;
+        labelEl.style.display = hasText ? 'none' : 'block';
+        txtEl.style.display = hasText ? 'flex' : 'none';
+        timeEl.style.display = state === 'listening' ? 'block' : 'none';
+        chipEl.textContent = chip;
+        chipEl.classList.toggle('on', state === 'success' && hasText && !!chip);
+        if (!hasText) labelEl.textContent = text;
+
+        const fixed = fixedWidth();
+        const target = Math.max(MIN_W, Math.min(MAX_W, Math.ceil(fixed + textWidth())));
+        setWidth(target);
+
+        // 到顶且文字仍放不下才锚右。按目标宽度判断，避免过渡过程中来回翻。
+        if (hasText) {
+          const room = target - fixed;
+          txtEl.classList.toggle('tail', target >= MAX_W && innerEl.scrollWidth > room + 1);
+        } else {
+          txtEl.classList.remove('tail');
+        }
+      }
+
+      function paintText(confirmed, tentative) {
+        hasText = !!(confirmed || tentative);
+        innerEl.textContent = '';
+        if (hasText) {
+          if (confirmed) {
+            const span = document.createElement('span');
+            span.className = 'c';
+            span.textContent = confirmed;
+            innerEl.appendChild(span);
+          }
+          if (tentative) {
+            const span = document.createElement('span');
+            span.className = 'u';
+            span.textContent = tentative;
+            innerEl.appendChild(span);
+          }
+        }
+        render();
+      }
+
       window.hud = {
         level(v) { latest = Math.max(0, Math.min(1, v)); lastAt = Date.now(); },
-        status(state, text) {
-          const pill = document.getElementById('pill');
-          pill.dataset.state = state;
-          document.getElementById('t').textContent = text || '';
+        text(confirmed, tentative) {
+          paintText(confirmed || '', tentative || '');
+        },
+        status(next, nextText, nextChip) {
+          state = next || 'wait';
+          text = nextText || '';
+          chip = nextChip || '';
+          // 新一轮录音、以及报错时清掉文字；processing 这类"等待"保留已识别到的字。
+          if (state === 'listening' || state === 'error') {
+            hasText = false;
+            innerEl.textContent = '';
+          }
           if (state === 'listening') started = Date.now();
+          render();
         }
       };
     </script></body></html>"#;
@@ -185,7 +326,9 @@ mod imp {
         panel.setFrame_display(rect, true);
         panel.setOpaque(false);
         panel.setBackgroundColor(Some(&NSColor::clearColor()));
-        panel.setHasShadow(true);
+        panel.setHasShadow(false);
+        // 窗口比胶囊宽，透明区域不能吃鼠标点击（它盖在屏幕最上层）。
+        panel.setIgnoresMouseEvents(true);
         panel.setFloatingPanel(true);
         panel.setBecomesKeyOnlyIfNeeded(true);
         panel.setHidesOnDeactivate(false);
@@ -198,19 +341,23 @@ mod imp {
                 | NSWindowCollectionBehavior::IgnoresCycle,
         );
 
-        // 圆角裁切交给容器层：WebView 自己是不透明的，靠这里裁出胶囊形状。
+        // 窗口整块透明，胶囊形状完全由 HTML 里的圆角 div 决定；不再裁容器。
         let container = NSView::new(mtm);
         container.setFrame(rect);
         container.setWantsLayer(true);
-        if let Some(layer) = container.layer() {
-            layer.setCornerRadius(H / 2.0);
-            layer.setMasksToBounds(true);
-        }
 
         let config = unsafe { WKWebViewConfiguration::new(mtm) };
         let webview =
             unsafe { WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), rect, &config) };
         unsafe {
+            // 让 WebView 的兜底底色透明，否则胶囊外面会多一圈实心方块。
+            webview.setUnderPageBackgroundColor(Some(&NSColor::clearColor()));
+            // WKWebView 自己还画一层不透明底（underPageBackgroundColor 只影响页面底色），
+            // 透明面板必须把私有的 drawsBackground 关掉——wry/tauri 的透明窗口同款做法。
+            // KVC 的 value 必须是对象，直接传 BOOL 会让 AppKit 抛异常。
+            let key = NSString::from_str("drawsBackground");
+            let no = objc2_foundation::NSNumber::numberWithBool(false);
+            let _: () = msg_send![&*webview, setValue: &*no, forKey: &*key];
             webview.loadHTMLString_baseURL(&NSString::from_str(HTML), None);
         }
         container.addSubview(&webview);
@@ -316,12 +463,14 @@ mod imp {
     }
 
     /// 显示一条单行状态。`state`: `listening` / `wait` / `error` / `success`。
-    pub fn show_status(app: &AppHandle, state: &str, text: &str) {
+    /// `chip` 只在 `success` 且已有转写文字时显示（「已输入」/「已复制」）。
+    pub fn show_status(app: &AppHandle, state: &str, text: &str, chip: &str) {
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let js = format!(
-            "window.hud && window.hud.status({}, {})",
+            "window.hud && window.hud.status({}, {}, {})",
             json!(state),
-            json!(text)
+            json!(text),
+            json!(chip)
         );
         run(app, RunMode::Show { generation }, js.clone());
 
@@ -338,7 +487,28 @@ mod imp {
     }
 
     pub fn show_recording(app: &AppHandle) {
-        show_status(app, "listening", "正在听");
+        show_status(app, "listening", "正在听", "");
+    }
+
+    /// 实时转写文字：`confirmed` 是已定稿句（实色），`tentative` 是还在变的那句（浅色）。
+    ///
+    /// 走 `RunMode::Level`：只更新已可见的窗口，不自增 generation——否则每条 partial
+    /// 都会把收尾定时器撞掉。面板没显示时直接丢弃（手机自己录音的场景）。
+    pub fn set_text(app: &AppHandle, confirmed: &str, tentative: &str) {
+        run(
+            app,
+            RunMode::Level,
+            format!(
+                "window.hud && window.hud.text({}, {})",
+                json!(confirmed),
+                json!(tentative)
+            ),
+        );
+    }
+
+    /// 落字后把最终文本钉在胶囊上，直到 `hide_later` 收起。
+    pub fn set_final_text(app: &AppHandle, text: &str) {
+        set_text(app, text, "");
     }
 
     /// 把真实电平（0–1）推给 HTML 里的波形（不重新定位，避免录音期间随鼠标跳屏）。
@@ -378,12 +548,16 @@ mod imp {
 }
 
 #[cfg(target_os = "macos")]
-pub use imp::{hide_later, set_level, show_recording, show_status};
+pub use imp::{hide_later, set_final_text, set_level, set_text, show_recording, show_status};
 
 #[cfg(not(target_os = "macos"))]
 pub fn show_recording(_app: &tauri::AppHandle) {}
 #[cfg(not(target_os = "macos"))]
-pub fn show_status(_app: &tauri::AppHandle, _state: &str, _text: &str) {}
+pub fn show_status(_app: &tauri::AppHandle, _state: &str, _text: &str, _chip: &str) {}
+#[cfg(not(target_os = "macos"))]
+pub fn set_text(_app: &tauri::AppHandle, _confirmed: &str, _tentative: &str) {}
+#[cfg(not(target_os = "macos"))]
+pub fn set_final_text(_app: &tauri::AppHandle, _text: &str) {}
 #[cfg(not(target_os = "macos"))]
 pub fn set_level(_app: &tauri::AppHandle, _level: f32) {}
 #[cfg(not(target_os = "macos"))]

@@ -329,7 +329,10 @@ export type MicPartialMessage = {
   type: "mic.partial";
   session: string;
   rev: number;
+  /** 「已定稿句 + 当前句」的完整可见文本。 */
   text: string;
+  /** 已定稿句子的前缀（`text` 的前 N 个字符）；老服务端没有这个字段。 */
+  confirmed?: string;
   sentence: number;
   ts: number;
 };

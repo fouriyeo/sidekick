@@ -174,6 +174,8 @@ pub fn run() {
             remote.attach_timeout_observer(std::sync::Arc::downgrade(&router)
                 as std::sync::Weak<dyn mic_remote::RemoteTimeoutObserver>);
             router.start_device_watcher();
+            // 顶部胶囊的实时文字：只订阅广播做展示，不参与丢帧/落字链路。
+            mic_hud::watch(&handle, hook.sender());
             app.manage(mic_hub.clone());
             app.manage(router.clone());
 
@@ -193,11 +195,22 @@ pub fn run() {
                     mic_panel::show_recording(&preview_handle);
                     // 自检：喂一串假电平，确认波形由电平驱动（真机由手机每帧上报）。
                     let level_handle = preview_handle.clone();
+                    let text_handle = preview_handle.clone();
                     for step in 0..80 {
                         std::thread::sleep(std::time::Duration::from_millis(120));
                         let wave = ((step as f32) * 0.55).sin().abs() * 0.85 + 0.1;
                         mic_panel::set_level(&level_handle, wave);
+                        // 自检：喂一段逐步变长的转写文本，确认"短句左对齐 → 溢出锚右"的排版。
+                        let (confirmed, tentative) = match step {
+                            8..=23 => ("", "把剪贴板的结论条改成"),
+                            24..=47 => ("把剪贴板的结论条改成按最后使用时间排序，", "不要用列表第一项"),
+                            48..=63 => ("", "短句也能正常回到左对齐"),
+                            _ => ("把剪贴板的结论条改成按最后使用时间排序，", "不要用列表第一项的那条"),
+                        };
+                        mic_panel::set_text(&text_handle, confirmed, tentative);
                     }
+                    mic_panel::set_final_text(&preview_handle, "把剪贴板的结论条改成按最后使用时间排序，不要用列表第一项的那条");
+                    mic_panel::show_status(&preview_handle, "success", "已输入到当前窗口", "已输入");
                 });
             }
 

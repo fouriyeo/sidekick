@@ -203,7 +203,7 @@ AI 联动状态（桌面 → 手机）。桌面把 DSH 的聚合状态与会话�
 
 ## 麦克风消息（v1，已实现）
 
-语音识别只由桌面直连百炼，手机不接触 API Key，失败直接报错、不回退本机。消息为 `mic.start` / `mic.ready` / `mic.partial` / `mic.result` / `mic.state` / `mic.error` / `mic.stop` / `mic.cancel`；音频是 `SK01` 二进制帧（`magic + version + flags + session UUID + sequence + PCM16`），只按 session 进入内存缓冲、**绝不广播**；`mic.stop` 的 `reason` 为 `release` / `cancel` / `timeout` / `background` / `disconnect` / `mic_lost`，只有 `release` / `timeout` 转写；单端重复 `mic.start` 以最新会话为准，异端回 `mic.error(session_busy)`；`mic.cancel` 是权威中止（桌面人工/`maxMs + 3s` 看门狗），手机收到必须停采集；取消不转写、不插入、不写用量。
+语音识别只由桌面直连百炼，手机不接触 API Key，失败直接报错、不回退本机。消息为 `mic.start` / `mic.ready` / `mic.partial`（`text` 为完整可见文本，可选 `confirmed` 是已定稿前缀）/ `mic.result` / `mic.state` / `mic.error` / `mic.stop` / `mic.cancel`；音频是 `SK01` 二进制帧（`magic + version + flags + session UUID + sequence + PCM16`），只按 session 进入内存缓冲、**绝不广播**；`mic.stop` 的 `reason` 为 `release` / `cancel` / `timeout` / `background` / `disconnect` / `mic_lost`，只有 `release` / `timeout` 转写；单端重复 `mic.start` 以最新会话为准，异端回 `mic.error(session_busy)`；`mic.cancel` 是权威中止（桌面人工/`maxMs + 3s` 看门狗），手机收到必须停采集；取消不转写、不插入、不写用量。
 
 **字段、帧布局、状态机、测试要点以 [docs/engineering/protocol-audio.md](../docs/engineering/protocol-audio.md) 为唯一事实源，本文不再复制。**
 

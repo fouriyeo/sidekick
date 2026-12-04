@@ -314,7 +314,15 @@ fn handle_server_message(
                 .unwrap_or(false);
             assembler.apply(sentence_id, text, sentence_end);
             let visible = assembler.visible_text();
-            emitter.maybe_emit(partial_tx, session, &visible, sentence_id, sentence_end);
+            let confirmed = assembler.confirmed_text();
+            emitter.maybe_emit(
+                partial_tx,
+                session,
+                &visible,
+                &confirmed,
+                sentence_id,
+                sentence_end,
+            );
             Ok(ServerEvent::Ignored)
         }
         "task-finished" => {
@@ -530,6 +538,7 @@ impl PartialEmitter {
         tx: &broadcast::Sender<String>,
         session: &str,
         text: &str,
+        confirmed: &str,
         sentence: u32,
         sentence_end: bool,
     ) {
@@ -552,6 +561,8 @@ impl PartialEmitter {
             "session": session,
             "rev": self.rev,
             "text": text,
+            // 已定稿句子的前缀，客户端用来把"还在变的那句"画浅一点。
+            "confirmed": confirmed,
             "sentence": sentence,
             "ts": crate::asr_config::now_ms(),
         });
@@ -580,6 +591,15 @@ impl Assembler {
             self.current_id = sentence_id;
             self.current_text = text.to_string();
         }
+    }
+
+    /// 已定稿句子的拼接，是 `visible_text()` 的前缀。
+    fn confirmed_text(&self) -> String {
+        let mut out = String::new();
+        for text in self.finals.values() {
+            out.push_str(text);
+        }
+        out
     }
 
     fn visible_text(&self) -> String {
@@ -904,6 +924,8 @@ mod tests {
         }
         assert!(partials.iter().any(|raw| raw.contains("mic.partial")));
         assert!(partials.iter().any(|raw| raw.contains("你好")));
+        // 胶囊要用 confirmed 把"还在改写的那句"画浅，payload 必须带这个字段。
+        assert!(partials.iter().any(|raw| raw.contains("\"confirmed\"")));
 
         let audio_bytes = server.await.unwrap();
         assert!(audio_bytes >= 320);
