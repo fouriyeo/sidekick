@@ -208,6 +208,12 @@
 - 改动：`keywords-panel.tsx` 新增导出常量 `CONTEXT_TEMPLATE`（中文口述 + 少量英文术语 + 给 AI 编程助手写 prompt / 文档 / 注释 + 要求简洁书面、去口头禅），补充说明展开且为空时在计数左侧显示「填入常用模板」，点击即写入输入框，保存才生效；`docs/prd/mic/SPEC.md` 同步。
 - 证据：`pnpm typecheck` / `lint` / `build` 通过；`pnpm test` 119 files / 996 tests 全绿（新增 1 项用例）；`check-docs` 通过（仅 `visual.md` 300 行老警告）；决策记入 [decisions D156](decisions.md)。
 
+## 2026-12-04 · 顶部语音胶囊实时显示转写文字（D157）
+
+- 目标：按住快捷键说话时能在屏幕顶端直接看到"话被转成了什么"，不用等落字后再回头看结果卡；专有词错了当场就能察觉。
+- 改动：`mic_panel.rs` 窗口改固定 460×40 + 透明背景（`drawsBackground` KVC 关掉、`setIgnoresMouseEvents`），内嵌 HTML 让胶囊自己在 200–460 之间随内容撑开（rAF 插值、波形固定 8 根与计时同宽、到顶才锚右 + 行首渐隐、已定稿实色 / 当前句浅色、成功态右端挂 chip），新增 `set_text` / `set_final_text`（走 `RunMode::Level`，不自增 generation）；`mic_hud.rs` 新增 `watch` 订阅 WS 广播解析 `mic.partial` / `mic.result`，`show` 追加成功 chip；`bailian_asr.rs` 的 `mic.partial` 增 `confirmed` 前缀（`Assembler::confirmed_text`）；`lib.rs` 接线 + `SIDEKICK_HUD_PREVIEW` 自检喂一段逐步变长的假文本；`protocol/README.md` 与 `messages.ts` 同步可选字段。
+- 证据：`cargo test --lib` 297 passed；`pnpm typecheck / lint / build` 通过，`pnpm test` 119 files / 996 tests 全绿；排版与动画在 `artifacts/design-review/mic-hud-text.html`（可点按钮回放，不入库）；真窗口手感待目检。
+
 ## 2026-12-05 · 修复扫码页关闭后相机不释放
 
 - 症状：手机扫码配对后关掉扫码页，状态栏摄像头绿点一直亮，重开再关才灭；用户据此怀疑「用过摄像头就一直没关」，并担心麦克风同样常开耗电。
@@ -215,3 +221,9 @@
 - 改动：`scan-view.tsx` 增 `startTokenRef`——`stopCamera()` 自增作废在途启动，`startScan().then` 里 token 不匹配就 `session.stop()`；`app.tsx` 的 `onClose` 改稳定 `useCallback`，避免根组件重渲染把相机重启一次。
 - 麦克风复核（本次只读不修）：`mic-button` 的 `lifecycleRef` token + 松手/切后台/断连取消、`voice-recorder`/`memo-recorder` 的 `track.stop()` + `AudioContext.close()`、原生 `RemoteMicService` 的 60s 硬超时与 `release()`，待命态显式不碰麦克风——未发现同类「会话结束采集不停」。
 - 证据：`scan-view.test.tsx` 新增 2 条回归用例（修前失败、修后通过）；`pnpm test` 119 files / 998 tests 全绿，`typecheck` / `lint` / `build` 通过。真机绿点复验待做（当前无设备连接）。
+
+## 2026-12-05 · 语音粘贴成功后清空系统剪贴板（D158）
+
+- 目标：语音已经落进输入框之后，不该继续占着系统剪贴板——否则下一次 ⌘V 会粘出这段语音，敏感文字也会一直躺在系统剪贴板里；反过来只复制没粘贴时必须保留，那是唯一能拿到字的地方。
+- 改动：`clipboard_manager.rs` 新增 `clear_system_text()`（写空串、走同一条 `skip_next` 通道，历史不动）；`desktop_mic.rs::insert_transcript` 在 `outcome = inserted` 时起一个后台线程，250ms 后清空（合成 ⌘V 后目标应用是异步读剪贴板的，立刻清会粘出空）；新增 `clears_clipboard()` 判定与单测。
+- 证据：`cargo test --lib` 全绿（新增 1 项）；粘贴时序与"偶尔粘出空"的坑记入 [pitfalls §23](engineering/pitfalls.md)。
