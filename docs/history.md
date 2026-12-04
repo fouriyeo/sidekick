@@ -207,3 +207,11 @@
 - 目标：语音 › 专有名词 ›「补充说明」打开后是一片空白，用户不知道写什么；给一个可改可删的起点，但不做预填（`input.context` 是识别偏置通道，预填会让「可选」失真并让用户不知情地每次外发）。
 - 改动：`keywords-panel.tsx` 新增导出常量 `CONTEXT_TEMPLATE`（中文口述 + 少量英文术语 + 给 AI 编程助手写 prompt / 文档 / 注释 + 要求简洁书面、去口头禅），补充说明展开且为空时在计数左侧显示「填入常用模板」，点击即写入输入框，保存才生效；`docs/prd/mic/SPEC.md` 同步。
 - 证据：`pnpm typecheck` / `lint` / `build` 通过；`pnpm test` 119 files / 996 tests 全绿（新增 1 项用例）；`check-docs` 通过（仅 `visual.md` 300 行老警告）；决策记入 [decisions D156](decisions.md)。
+
+## 2026-12-05 · 修复扫码页关闭后相机不释放
+
+- 症状：手机扫码配对后关掉扫码页，状态栏摄像头绿点一直亮，重开再关才灭；用户据此怀疑「用过摄像头就一直没关」，并担心麦克风同样常开耗电。
+- 原因：`startScan` 在途（`jsqr` 动态 chunk + `getUserMedia` + `play()`）时 `stopCamera()` 停不到它；晚到的 `MediaStream` 被遗忘，`track.stop()` 从未执行。旧代码的 `if (!open)` 用的是 effect 创建回调时的闭包快照，恒为 `true`，兜底形同虚设。
+- 改动：`scan-view.tsx` 增 `startTokenRef`——`stopCamera()` 自增作废在途启动，`startScan().then` 里 token 不匹配就 `session.stop()`；`app.tsx` 的 `onClose` 改稳定 `useCallback`，避免根组件重渲染把相机重启一次。
+- 麦克风复核（本次只读不修）：`mic-button` 的 `lifecycleRef` token + 松手/切后台/断连取消、`voice-recorder`/`memo-recorder` 的 `track.stop()` + `AudioContext.close()`、原生 `RemoteMicService` 的 60s 硬超时与 `release()`，待命态显式不碰麦克风——未发现同类「会话结束采集不停」。
+- 证据：`scan-view.test.tsx` 新增 2 条回归用例（修前失败、修后通过）；`pnpm test` 119 files / 998 tests 全绿，`typecheck` / `lint` / `build` 通过。真机绿点复验待做（当前无设备连接）。

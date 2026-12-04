@@ -22,6 +22,12 @@ export function ScanView({ open, onClose }: ScanViewProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const sessionRef = useRef<ScanSession | null>(null);
   const handledRef = useRef(false);
+  /**
+   * 启动是异步的（jsqr 动态 import + getUserMedia 通常几十到几百毫秒）。
+   * 每次 stopCamera 递增这个序号，作废在途启动：晚到的 MediaStream 看到序号不匹配
+   * 会自行 stop，否则关掉扫码页后相机指示灯会一直亮着。
+   */
+  const startTokenRef = useRef(0);
   const [hint, setHint] = useState<string | null>(null);
   /** 相机类致命错误：不再自动重启，避免反复弹权限框。 */
   const [fatal, setFatal] = useState(false);
@@ -29,15 +35,18 @@ export function ScanView({ open, onClose }: ScanViewProps) {
   const connect = useConnectionStore((state) => state.connect);
 
   const stopCamera = useCallback(() => {
+    startTokenRef.current += 1;
     sessionRef.current?.stop();
     sessionRef.current = null;
   }, []);
 
   const startCamera = useCallback(() => {
+    // 先作废上一次启动：它的会话可能还在路上，resolve 时按序号丢弃。
+    stopCamera();
     const video = videoRef.current;
     if (!video) return;
+    const token = startTokenRef.current;
 
-    stopCamera();
     handledRef.current = false;
     setHint(null);
 
@@ -61,15 +70,15 @@ export function ScanView({ open, onClose }: ScanViewProps) {
         setHint(ERROR_HINTS[error]);
       },
     }).then((session) => {
-      // 启动期间页面可能已被关掉，此时直接释放，避免相机泄漏。
       if (!session) return;
-      if (!open) {
+      // 启动期间页面已关闭 / 又发起过一次启动：直接释放，避免相机泄漏。
+      if (token !== startTokenRef.current) {
         session.stop();
         return;
       }
       sessionRef.current = session;
     });
-  }, [connect, onClose, open, stopCamera]);
+  }, [connect, onClose, stopCamera]);
 
   useEffect(() => {
     if (!open) {

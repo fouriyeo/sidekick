@@ -72,6 +72,8 @@ export function MobileApp() {
   const setOnline = useConnectionStore((state) => state.setOnline);
   const view = useUiStore((state) => state.view);
   const scanOpen = useUiStore((state) => state.scanOpen);
+  /** 稳定引用：内联箭头会让扫码页每次根组件重渲染都重启相机（见 scan-view 的注释）。 */
+  const closeScan = useCallback(() => useUiStore.getState().setScanOpen(false), []);
   const keepAwake = usePetStore((state) => state.pet.settings.keepAwake);
   const keepAwakeHours = usePetStore((state) => state.pet.settings.keepAwakeHours);
   const keepAwakeMs = keepAwakeHours > 0 ? keepAwakeHours * 60 * 60 * 1000 : null;
@@ -432,7 +434,7 @@ export function MobileApp() {
       {view === "chat" && <ChatPage />}
       {view === "asking" && <AskingPage />}
       {view === "offline" && <OfflinePage />}
-      <ScanView open={scanOpen} onClose={() => useUiStore.getState().setScanOpen(false)} />
+      <ScanView open={scanOpen} onClose={closeScan} />
       {exitHintVisible && (
         <div
           role="status"

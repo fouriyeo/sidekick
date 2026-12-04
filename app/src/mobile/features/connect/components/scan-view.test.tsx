@@ -106,4 +106,52 @@ describe("ScanView", () => {
 
     expect(onClose).toHaveBeenCalled();
   });
+
+  it("启动还没完成就关闭：晚到的相机会话必须立刻释放", async () => {
+    let resolvePending: (session: { stop: () => void }) => void = () => {};
+    scan.startScan.mockReturnValueOnce(
+      new Promise<{ stop: () => void }>((resolve) => {
+        resolvePending = resolve;
+      }),
+    );
+
+    const { rerender } = render(<ScanView open onClose={vi.fn()} />);
+    await waitFor(() => expect(scan.startScan).toHaveBeenCalledTimes(1));
+
+    rerender(<ScanView open={false} onClose={vi.fn()} />);
+    await act(async () => {
+      resolvePending({ stop: scan.stop });
+    });
+
+    await waitFor(() => expect(scan.stop).toHaveBeenCalled());
+  });
+
+  it("重复启动时，旧任务晚到的会话要被释放，不能顶掉当前会话", async () => {
+    const sessions: Array<{ stop: ReturnType<typeof vi.fn>; resolve: () => void }> = [];
+    scan.startScan.mockImplementation(
+      () =>
+        new Promise<{ stop: () => void }>((resolve) => {
+          const stop = vi.fn();
+          sessions.push({ stop, resolve: () => resolve({ stop }) });
+        }),
+    );
+
+    const { rerender } = render(<ScanView open onClose={vi.fn()} />);
+    await waitFor(() => expect(scan.startScan).toHaveBeenCalledTimes(1));
+
+    // 父级重渲染换了 onClose 身份 → effect 重跑 → 第二个启动任务
+    rerender(<ScanView open onClose={vi.fn()} />);
+    await waitFor(() => expect(scan.startScan).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      for (const session of sessions) session.resolve();
+    });
+
+    // 旧会话立刻释放；当前会话继续持有相机，关闭时才释放。
+    expect(sessions[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(sessions[1]?.stop).not.toHaveBeenCalled();
+
+    rerender(<ScanView open={false} onClose={vi.fn()} />);
+    await waitFor(() => expect(sessions[1]?.stop).toHaveBeenCalledTimes(1));
+  });
 });
