@@ -10,6 +10,8 @@ import { MicRoutingPanel } from "@/desktop/features/models/mic-routing-panel";
 import { useMicRoutingStore } from "@/desktop/features/models/mic-routing-store";
 import { UsageStatsPanel } from "@/desktop/features/models/usage-stats";
 import { useUsageStore } from "@/desktop/features/models/usage-store";
+import { VoiceprintSection } from "@/desktop/features/models/voiceprint-panel";
+import { useVoiceprintStore } from "@/desktop/features/models/voiceprint-store";
 import { HotkeyCard } from "@/desktop/features/settings/hotkey-card";
 import { subscribeMicRoutingChanged } from "@/shared/lib/tauri";
 
@@ -24,6 +26,7 @@ export function VoiceSettings() {
   const loadUsage = useUsageStore((state) => state.load);
   const loadRouting = useMicRoutingStore((state) => state.load);
   const applyRoutingEvent = useMicRoutingStore((state) => state.applyEvent);
+  const loadVoiceprint = useVoiceprintStore((state) => state.load);
   const configured = useCloudAsrStore((state) => state.status?.configured ?? false);
   const routingMeta = useMicRoutingStore((state) => state.status?.activeSummary.label);
 
@@ -31,18 +34,20 @@ export function VoiceSettings() {
     void loadCloud();
     void loadUsage();
     void loadRouting();
+    void loadVoiceprint();
     return subscribeMicRoutingChanged(applyRoutingEvent);
-  }, [applyRoutingEvent, loadCloud, loadRouting, loadUsage]);
+  }, [applyRoutingEvent, loadCloud, loadRouting, loadUsage, loadVoiceprint]);
 
   useEffect(() => {
     const onFocus = () => {
       void loadCloud();
       void loadUsage();
       void loadRouting();
+      void loadVoiceprint();
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [loadCloud, loadRouting, loadUsage]);
+  }, [loadCloud, loadRouting, loadUsage, loadVoiceprint]);
 
   return (
     <>
@@ -56,6 +61,7 @@ export function VoiceSettings() {
       >
         <MicRoutingPanel />
       </CollapsedSection>
+      <VoiceprintSection />
       <CollapsedSection
         title="连接与模型"
         meta={configured ? "已配置" : "未配置"}

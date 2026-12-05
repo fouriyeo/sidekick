@@ -320,6 +320,14 @@ export type MicStopMessage = {
 
 export type MicResultOutcome = "inserted" | "copied" | "failed";
 
+/** 机主声纹：owner/other/unknown 是打分结果，enroll 是注册进度。 */
+export type MicSpeaker = {
+  decision: "owner" | "other" | "unknown" | "enroll";
+  score?: number;
+  count?: number;
+  required?: number;
+};
+
 /**
  * 流式中间结果：text 是「已定稿句 + 当前句」的完整可见文本，客户端整体替换。
  * rev 从 1 递增，同一 session 只接受更大的值；只用于回显，不用于落字。
@@ -347,6 +355,8 @@ export type MicResultMessage = {
   truncated?: boolean;
   latencyMs?: number;
   usage?: MicUsage | null;
+  /** 机主声纹打分/注册进度；旧服务端没有这个字段。 */
+  speaker?: MicSpeaker | null;
   ts: number;
 };
 

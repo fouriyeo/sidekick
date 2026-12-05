@@ -58,6 +58,11 @@ scripts/install-android.sh
 adb logcat | grep -iE "sidekick|AndroidRuntime|FATAL|tauri"
 ```
 
+> **机主声纹（可选）**：桌面端首次构建前跑一次 `scripts/fetch-voiceprint.sh`。它把
+> `sherpa-onnx 2.0.3` 的两个 dylib 放到 `app/src-tauri/vendor/sherpa-onnx/lib/`（已
+> gitignore），并把 CAM++ 模型放到 `~/.sidekick/models/campplus.onnx`。不跑也能构建
+> 手机包；但桌面 `cargo build` 会因 `SHERPA_ONNX_LIB_DIR` 缺失失败。
+
 ## 无线调试（真机）
 
 1. 设置 → 关于手机 → 连点「版本号」7 次，开启开发者选项；

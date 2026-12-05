@@ -278,3 +278,16 @@ owner: engineering
 - 正确做法：每次启动都做一次「校正」（内容变了才重写文件；内容一致不要碰 mtime，否则 launchd 会反复重载）。开（`write plist`）与关（`remove plist`，`NotFound` 当成功）都要幂等。
 - 顺带：plist 是 XML，路径里有 `&` / `<` 必须转义（用户名或目录名带这些字符时才会炸，测试里直接断言）。`LimitLoadToSessionType=Aqua` 防止 ssh/单用户模式去拉 GUI App。
 - 补一条部署相关的：**从 DMG 里直接运行**（或触发 App Translocation）时，`current_exe()` 是 `/Volumes/…` 或随机隔离路径，登录项会写进一个卸载后就消失的路径——登录时静默失败。判据是「下一次从 `/Applications` 正常启动会自愈」：每次启动都按当前真实路径重写 plist，所以只要用户是用 DMG 拖进去再打开，就不用特意处理；排障时先看 plist 里的路径是不是还在。
+
+## 26. sherpa-onnx：构建卡 GitHub、运行时找不到 dylib（2026-12-05）
+
+- 症状一：`cargo check` 停在 `Downloading sherpa-onnx libs from https://github.com/.../sherpa-onnx-v2.0.3-osx-arm64-static-lib.tar.bz2`，十分钟仍是 0 字节；`ureq` 最终报 `Operation timed out`。
+- 症状二：编译过了，但直接跑 `target/debug/desktop` 报 `dyld: Library not loaded: @rpath/libsherpa-onnx-c-api.dylib`。`cargo test` 能跑，是因为 Cargo 会给测试进程注入依赖路径；最终 app 二进制没有。
+- 原因一：sherpa-onnx-sys 默认从 GitHub Releases 下载静态包，国内网络经常卡死；Python wheel `sherpa-onnx==2.0.3` 里已经带了同版本的 `libsherpa-onnx-c-api.dylib` / `libonnxruntime.dylib`，可以直接复用。
+- 原因二：`cargo:rustc-link-arg=-Wl,-rpath,...` 写在依赖 crate 的 build script 里只作用于它自己的 target，不会传给下游 app；必须在 app 的 `build.rs` 里再加一次 rpath。
+- 正确做法：
+  1. `scripts/fetch-voiceprint.sh` 从 pip wheel 取两个 dylib 到 `app/src-tauri/vendor/sherpa-onnx/lib`（`vendor/` 不入库）。
+  2. `app/.cargo/config.toml` 设 `SHERPA_ONNX_LIB_DIR = { value = "src-tauri/vendor/sherpa-onnx/lib", relative = true }`，并让 `Cargo.toml` 用 `default-features = false, features = ["shared"]`。
+  3. `app/src-tauri/build.rs` 给最终二进制加 rpath：dev 指向 vendor 绝对路径，打包指向 `@executable_path/../Frameworks`。
+  4. 发布 DMG 时把两个 dylib 放进 `Contents/Frameworks`；否则只在本机源码目录存在时能跑。
+- 旁路：`otool -l target/debug/desktop | grep -A2 LC_RPATH` 应看到 vendor 路径；`SIDEKICK_VP_SMOKE_DIR=/tmp/vp-spike cargo test voiceprint::tests::model_smoke_if_present` 可在不启动 App 的情况下验证模型和链接。

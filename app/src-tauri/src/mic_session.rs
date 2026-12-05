@@ -20,6 +20,7 @@ use crate::clipboard_manager::ClipboardManager;
 use crate::desktop_keys::KeyRegistry;
 use crate::desktop_mic::{self, FrontApp};
 use crate::mic_protocol::{self, MicStartMessage, MicStopReason};
+use crate::voiceprint::{VoiceDecision, VoiceprintService};
 
 const MAX_SESSION_BYTES: usize = 2_200_000;
 const MAX_SESSION_SECONDS: u64 = 65;
@@ -58,6 +59,7 @@ pub struct MicSessionHub {
     asr_cloud: Arc<AsrCloudState>,
     usage: Arc<UsageStore>,
     keys: Arc<KeyRegistry>,
+    voiceprint: Arc<VoiceprintService>,
     mic: Arc<Mutex<Option<ActiveMic>>>,
     observer: OnceLock<Weak<dyn SessionObserver>>,
 }
@@ -69,6 +71,7 @@ impl MicSessionHub {
         asr_cloud: Arc<AsrCloudState>,
         usage: Arc<UsageStore>,
         keys: Arc<KeyRegistry>,
+        voiceprint: Arc<VoiceprintService>,
     ) -> Arc<Self> {
         Arc::new(Self {
             tx,
@@ -76,6 +79,7 @@ impl MicSessionHub {
             asr_cloud,
             usage,
             keys,
+            voiceprint,
             mic: Arc::new(Mutex::new(None)),
             observer: OnceLock::new(),
         })
@@ -556,6 +560,7 @@ struct SessionOutcome {
     text: Option<String>,
     truncated: bool,
     usage: Option<bailian_asr::CloudUsage>,
+    speaker: Option<Value>,
 }
 
 impl SessionOutcome {
@@ -566,17 +571,64 @@ impl SessionOutcome {
             text: None,
             truncated: false,
             usage,
+            speaker: None,
         }
     }
 }
 
-async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
+async fn finish_session(hub: Arc<MicSessionHub>, mut active: ActiveMic) {
     let owner = active.owner;
     let session = active.session.clone();
     let started = Instant::now();
     let expected = active.front_app;
     let pricing = active.pricing;
 
+    // 注册模式：不转写、不插入；直接把整段 PCM 算 embedding。
+    if hub.voiceprint.is_enrolling() {
+        active.cloud.abort();
+        let pcm = std::mem::take(&mut active.pcm);
+        let outcome = match hub.voiceprint.enroll(&pcm) {
+            Ok(progress) => {
+                let text = if progress.saved {
+                    "声纹已录好".to_string()
+                } else {
+                    format!("声纹已录入（{}/{}）", progress.samples, progress.required)
+                };
+                SessionOutcome {
+                    outcome: "copied",
+                    reason: Some(if progress.saved {
+                        "voiceprint_ready"
+                    } else {
+                        "voiceprint_enrolled"
+                    }),
+                    text: Some(text),
+                    truncated: false,
+                    usage: None,
+                    speaker: Some(json!({
+                        "decision": "enroll",
+                        "count": progress.samples,
+                        "required": progress.required,
+                    })),
+                }
+            }
+            Err(code) => {
+                let code = match code.as_str() {
+                    "voiceprint_too_short" => "voiceprint_too_short",
+                    "voiceprint_too_quiet" => "voiceprint_too_quiet",
+                    "voiceprint_clipping" => "voiceprint_clipping",
+                    "voiceprint_model_missing" => "voiceprint_model_missing",
+                    "voiceprint_model_failed" => "voiceprint_model_failed",
+                    _ => "voiceprint_failed",
+                };
+                SessionOutcome::failed(code, None)
+            }
+        };
+        deliver_outcome(&hub, owner, session, started, outcome);
+        return;
+    }
+
+    // wait() 会移走 cloud，但 pcm 还要用来打分，先拷一份（上限 2.2MB）。
+    let pcm = active.pcm.clone();
     active.cloud.stop();
     let outcome = match active.cloud.wait().await {
         Ok(transcript) => {
@@ -587,11 +639,34 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
             if transcript.text.trim().is_empty() {
                 SessionOutcome::failed("empty_transcript", transcript.usage)
             } else {
+                let voice = hub.voiceprint.evaluate(&pcm);
+                if let Some(score) = voice.as_ref() {
+                    eprintln!(
+                        "[mic] voiceprint score={:.3} decision={:?}",
+                        score.score, score.decision
+                    );
+                }
+                let speaker = voice.as_ref().map(|score| {
+                    json!({
+                        "decision": match score.decision {
+                            VoiceDecision::Owner => "owner",
+                            VoiceDecision::Other => "other",
+                            VoiceDecision::Unknown => "unknown",
+                        },
+                        "score": score.score,
+                    })
+                });
+                // 只有明确“不是机主”才只复制；Unknown（太短/模型缺失）按正常插入。
+                let allow_paste = !matches!(
+                    voice.as_ref().map(|score| score.decision),
+                    Some(VoiceDecision::Other)
+                );
                 match desktop_mic::insert_transcript(
                     &hub.clipboard,
                     &transcript.text,
                     transcript.truncated,
                     expected.as_ref(),
+                    allow_paste,
                 ) {
                     Ok(insert) => {
                         // 只有手机端触发且真正插入成功才有结果卡片操作目标；
@@ -609,6 +684,7 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
                             text: Some(insert.text),
                             truncated: insert.truncated,
                             usage: transcript.usage,
+                            speaker,
                         }
                     }
                     Err(failure) => {
@@ -627,6 +703,16 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
         }
     };
 
+    deliver_outcome(&hub, owner, session, started, outcome);
+}
+
+fn deliver_outcome(
+    hub: &MicSessionHub,
+    owner: SessionOwner,
+    session: String,
+    started: Instant,
+    outcome: SessionOutcome,
+) {
     let latency = started.elapsed().as_millis() as u64;
     println!(
         "[mic] result session={} engine=bailian outcome={} reason={} latency={}ms",
@@ -636,8 +722,15 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
         latency
     );
 
-    let usage = outcome
-        .usage
+    let SessionOutcome {
+        outcome,
+        reason,
+        text,
+        truncated,
+        usage,
+        speaker,
+    } = outcome;
+    let usage = usage
         .as_ref()
         .and_then(|usage| serde_json::to_value(usage).ok());
 
@@ -645,25 +738,24 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
         "v": 1,
         "type": "mic.result",
         "session": session,
-        "outcome": outcome.outcome,
-        "reason": outcome.reason,
-        "text": outcome.text,
-        "truncated": outcome.truncated,
+        "outcome": outcome,
+        "reason": reason,
+        "text": text,
+        "truncated": truncated,
         "latencyMs": latency,
         "usage": usage,
+        "speaker": speaker,
         "ts": now_ms(),
     }));
     hub.send_json(mic_state(
         &session,
-        if outcome.outcome == "failed" {
+        if outcome == "failed" {
             "error"
         } else {
             "delivered"
         },
     ));
-    let result_outcome = outcome.outcome;
-    let result_reason = outcome.reason;
-    hub.notify_observer(|observer| observer.on_result(owner, result_outcome, result_reason));
+    hub.notify_observer(|observer| observer.on_result(owner, outcome, reason));
 }
 
 fn mic_state(session: &str, state: &str) -> Value {

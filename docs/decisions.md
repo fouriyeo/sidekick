@@ -902,3 +902,11 @@
 - 静默：登录项带 `--hidden`，`lib.rs` 在 setup **最前面**就把主窗口藏掉（抢在第一次绘制前），随后不 show，直接以 Accessory（只有菜单栏图标）常驻，延续 D88「关窗 = 隐藏」。**不用** `window.visible: false` 实现静默：实测那样 macOS 会把 App 当成「启动时没有窗口的后台应用」，之后 `show()` 也换不回前台 Space——其他 App 全屏时表现为「双击图标毫无反应」；打包版实测 1180×760 主窗口停在 `onscreen=false`，改回「可见创建 + 抢绘制前隐藏」后恢复正常。
 - 边界：**dev 模式（`target/debug/desktop`）不注册**，设置页开关禁用并说明原因；只做 macOS，不碰 Linux/Windows。不做「开机自启时自动连手机/自动开麦」这类附加行为，登录后与手动启动完全同一条路径。
 - 代价：未签名版首次从 DMG 拖进 `/Applications` 时，Gatekeeper/隔离属性可能让登录拉起失败（症状是「重启后菜单栏没有图标」）；正式分发仍要等签名/公证（见 status.md §3）。
+
+## D161 · 机主声纹：本地 CAM++、后置门控、注册复用现有语音输入（2026-12-05）｜spike 生效
+
+- 决策：语音输入加一层**只判断「是不是机主」**的后置门控。模型用 CAM++（7.2M，192 维，ONNX 27MB），运行时用 `sherpa-onnx 2.0.3` shared dylib，只进 macOS 桌面包；音频不出本机、不上传声纹。注册不新开录音页：设置页点「录 3 段」后，接下来 3 次**正常语音输入**被桌面截留，只算 embedding 存模板（`~/.sidekick/voiceprint.json`，0600），不落字；之后每次收尾用整段 PCM 与模板质心算 cosine，低于阈值（默认 0.75，可调）只写剪贴板、不合成 ⌘V，`mic.result` 带可选 `speaker` 字段。
+- 原因：用户真实场景是多人环境里只想输入自己的话；1:1 验证比多人 diarization 小得多，后置打分不需要改手机协议，也不需要新的录音 UI。CAM++ 比 ERes2NetV2（71MB）小，先验证够不够；短语音/跨信道不够再换。
+- 边界：不做 diarization、不做 1:N、不做多人模式、不做前置流式门控、不做防伪/认证；只覆盖非重叠、≥0.5 秒的片段；重叠说话会漏/误判。手机端旧 APK 仍能收到结果，只是文案是通用「已复制」；桌面 HUD 显示「没认出机主」。模型与 dylib 不放 APK；DMG 打包时要把 dylib 放进 `Contents/Frameworks`（当前只保证 dev）。
+- 代价：注册要 3 次 3–5 秒的语音；首次加载模型约几百毫秒；二进制 +15–35MB、模型 +27MB；阈值需要用户自己调。
+- 证据：`cargo test` 314 passed（voiceprint 6 项 + 模型 smoke）；`SIDEKICK_VP_SMOKE_DIR=/tmp/vp-spike cargo test voiceprint::tests::model_smoke_if_present` 实测同人 0.860 / 异人 0.764（TTS 合成音，仅证明链路）；`pnpm typecheck / lint / test` 全绿（1012 tests）。

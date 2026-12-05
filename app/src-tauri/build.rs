@@ -19,5 +19,24 @@ fn main() {
     };
     std::fs::write(&generated, source).expect("写入 embedded_apk.rs 失败");
 
+    // 机主声纹：sherpa-onnx 用动态库，最终 app 二进制必须带 rpath 才找得到。
+    // dev 下指向本机 vendor；打包后优先 @executable_path/../Frameworks。
+    #[cfg(target_os = "macos")]
+    {
+        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
+        if let Ok(dir) = std::env::var("SHERPA_ONNX_LIB_DIR") {
+            let dir = PathBuf::from(dir);
+            let dir = if dir.is_absolute() {
+                dir
+            } else {
+                manifest_dir.join(dir)
+            };
+            if dir.is_dir() {
+                println!("cargo:rustc-link-arg=-Wl,-rpath,{}", dir.display());
+                println!("cargo:rerun-if-changed={}", dir.display());
+            }
+        }
+    }
+
     tauri_build::build()
 }
