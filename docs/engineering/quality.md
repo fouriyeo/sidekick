@@ -101,8 +101,7 @@ owner: qa
 | L2 截图存档 | 新视觉结构、首屏与默认页、列宽档位、深浅主题、空态与极端数据、动效与滚动玻璃 | `qa-desktop-ios.mjs` / `qa-memo.mjs`，图落 `artifacts/` | 默认不贴，待拍板时 1–2 张 |
 | L3 真窗口 / 真机 | 窗口级效果（vibrancy、交通灯、拖动区、sticky 玻璃）、系统行为（权限、触感、返回键） | `pnpm tauri dev` / 真机目检 | 由人看，不代劳 |
 
-- 判据是「用户第一眼看到的像素变了没有」，不是改动大小：既有样式里加一个按钮 = L0–L1，结论条调对比度 = L2。
-- 截图是本地证据不是交付物：落 `artifacts/`，结论写进 [status.md](../status.md) 或 `ACCEPTANCE.md`；不必为「验证按钮存在」起 headless Chrome，也不要把 L0 的活干成 68 张 QA。
+- 判据是「用户第一眼看到的像素变了没有」，不是改动大小：既有样式里加一个按钮 = L0–L1，结论条调对比度 = L2。截图是本地证据不是交付物：落 `artifacts/`，结论写进 [status.md](../status.md) 或 `ACCEPTANCE.md`；不必为「验证按钮存在」起 headless Chrome，也不要把 L0 的活干成 68 张 QA。
 
 ## 6. 测试数据
 
@@ -127,14 +126,15 @@ owner: qa
 | 内存 | Android Profiler；宠物页/录音峰值 |
 | 隐私 | 应用目录检查 + 抓包 + 日志抽查 |
 
-## 8. 回归清单（每次提交/发版）
+## 8. 回归清单（按改动面选，不按提交全量）
 
-### 8.1 通用门（每提交必跑）
+- **平时**：T0 命令门（`typecheck / lint / test / build`、`cargo test`、`check-docs`、`check-boundaries`，CI 已兜）+ 只跑你改的那一块对应的几条。改文档就只跑 T0；下面的分节改到哪看哪，不用通读，能写成断言的别进人工清单。
+- **发版前**：下面全部跑一次，结论写进 [status.md](../status.md)。
+- **并发**：同域两处改动，后合并的那个重跑这节；真窗口一次只一个人（单实例会互相接管，第二个起不来）。碰到 `protocol/`、`shared/lib/tauri.ts`、`src-tauri/src/lib.rs` 这类两端共用的，两边各看一眼。
 
-- [ ] `pnpm typecheck && pnpm lint && pnpm test && pnpm build` 全绿。
-- [ ] Rust：`cargo fmt --check`、`cargo clippy`、`cargo test --lib` 通过。
-- [ ] `node scripts/check-docs.mjs` 与 `node scripts/check-boundaries.mjs` 通过。
-- [ ] 协议 / 架构 / 索引文档同步；待验收项与已知问题在 `docs/status.md` 有记录。
+### 8.1 T0 命令门（每提交）
+
+命令见 §12（前端与文档部分 CI 已自动跑）；**Rust 三项本地必须跑**。协议/架构/索引文档同步，新的待验收项与已知问题记进 [status.md](../status.md)。
 
 ### 8.2 启动、连接与发现
 
@@ -235,7 +235,7 @@ owner: qa
 
 1. PRD/SPEC/ACCEPTANCE 已评审；P0 用例通过。
 2. 代码通过 lint/typecheck/test/build；无新增 `any` 跨边界。
-3. 真机走通正常/异常/权限三类路径。
+3. 真机路径按改动面分级：涉及系统行为（权限/后台/输入注入/触感/手势）时走正常+异常+权限三类；纯 UI/文案/取数改动按 §8 的对应节即可。
 4. 性能/电量在预算内；超预算有记录和缓解。
 5. 隐私/安全边界有测试或人工检查证据。
 6. 文档同步；索引链接有效。
@@ -291,7 +291,7 @@ node ../scripts/check-docs.mjs
 
 | 级别 | 定义 | 处理 |
 | --- | --- | --- |
-| S0 | 隐私泄露/自动发送/数据损坏 | 立即停止发版，修复后全量回归 |
+| S0 | 隐私泄露/自动发送/数据损坏 | 立即停止发版，修复后跑发版前全量（§8） |
 | S1 | 核心功能不可用（录不了/输不对） | 发版阻塞 |
 | S2 | 明显体验问题（延迟高/掉帧/文案错误） | 本期修复或记录豁免 |
 | S3 | 小瑕疵（间距/低频边界） | 可下期 |

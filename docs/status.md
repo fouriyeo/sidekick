@@ -93,4 +93,4 @@
 
 ## 5. 回归清单
 
-每次提交/发版跑 [engineering/quality.md §8](./engineering/quality.md#8)；发版门见同文件 §10，隐私与安全审计见 §11。
+平时按 [engineering/quality.md §8](./engineering/quality.md#8) 选节（改哪块跑哪节 + T0 命令门），发版前才跑全量；发版门见同文件 §10，隐私与安全审计见 §11。§2 只记发版门未过的项。
