@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -5,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use super::types::{
-    MemoDetail, MemoSegment, MemoStatus, MemoStorageStats, MemoStructured, MemoSummary,
-    MemoType,
+    MemoDetail, MemoSearchHit, MemoSegment, MemoStatus, MemoStorageStats, MemoStructured,
+    MemoSummary, MemoType,
 };
 
 /// 数据库行（内部用，导出成 `MemoSummary` / `MemoDetail`）。
@@ -248,6 +249,87 @@ impl MemoDb {
             out.push(row.map_err(|error| error.to_string())?.summary());
         }
         Ok(out)
+    }
+
+    /// ⌘K 用：标题 / 摘要 / 全文 / 分段都搜；按时间倒序、去重、截断。
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<MemoSearchHit>, String> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let pattern = format!("%{}%", escape_like(query));
+        let limit = limit.max(1) as i64;
+        let conn = self.lock()?;
+        let mut seen = HashSet::new();
+        let mut hits = Vec::new();
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, COALESCE(summary, ''), transcript, created_at FROM memos
+                 WHERE deleted_at IS NULL AND (
+                   title LIKE ?1 ESCAPE '\\' OR COALESCE(summary, '') LIKE ?1 ESCAPE '\\'
+                   OR transcript LIKE ?1 ESCAPE '\\'
+                 )
+                 ORDER BY created_at DESC LIMIT ?2",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = stmt
+            .query_map(params![pattern, limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(|error| error.to_string())?;
+        for row in rows {
+            let (id, title, summary, transcript, at) = row.map_err(|error| error.to_string())?;
+            let snippet = if !summary.trim().is_empty() { summary } else { transcript };
+            if seen.insert(id.clone()) {
+                hits.push(MemoSearchHit {
+                    id,
+                    title,
+                    snippet: truncate_chars(&snippet, 80),
+                    at,
+                });
+            }
+        }
+
+        let mut stmt = conn
+            .prepare(
+                "SELECT m.id, m.title, m.created_at, s.text FROM memo_segments s
+                 JOIN memos m ON m.id = s.memo_id
+                 WHERE m.deleted_at IS NULL AND s.text LIKE ?1 ESCAPE '\\'
+                 ORDER BY m.created_at DESC LIMIT ?2",
+            )
+            .map_err(|error| error.to_string())?;
+        let rows = stmt
+            .query_map(params![pattern, limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            })
+            .map_err(|error| error.to_string())?;
+        for row in rows {
+            let (id, title, at, text) = row.map_err(|error| error.to_string())?;
+            if seen.insert(id.clone()) {
+                hits.push(MemoSearchHit {
+                    id,
+                    title,
+                    snippet: truncate_chars(&text, 80),
+                    at,
+                });
+            }
+        }
+
+        hits.sort_by(|left, right| right.at.cmp(&left.at));
+        hits.truncate(limit as usize);
+        Ok(hits)
     }
 
     pub fn segments(&self, id: &str) -> Result<Vec<MemoSegment>, String> {
@@ -493,6 +575,28 @@ fn row_from_query(row: &rusqlite::Row<'_>) -> rusqlite::Result<MemoRow> {
     })
 }
 
+fn escape_like(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '%' | '_' | '\\' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn truncate_chars(value: &str, max: usize) -> String {
+    let mut out: String = value.trim().chars().take(max).collect();
+    if value.trim().chars().count() > max {
+        out.push('…');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -587,6 +691,28 @@ mod tests {
         let row = db.get("a").unwrap().unwrap();
         assert!(row.deleted_at.is_some());
         assert_eq!(row.synced_at, None);
+    }
+
+    #[test]
+    fn search_finds_title_summary_and_segments() {
+        let db = MemoDb::open_memory().unwrap();
+        let mut row = sample("a", 10);
+        row.title = "客户电话：改版方向".into();
+        row.summary = Some("主色别用那个蓝".into());
+        row.transcript = "logo 换横版".into();
+        db.insert(&row).unwrap();
+        db.replace_segments("a", &[(0, "周四先给三版".into(), "done".into())])
+            .unwrap();
+
+        let by_title = db.search("改版", 10).unwrap();
+        assert_eq!(by_title.len(), 1);
+        assert_eq!(by_title[0].id, "a");
+        let by_segment = db.search("周四", 10).unwrap();
+        assert_eq!(by_segment.len(), 1);
+        assert!(by_segment[0].snippet.contains("周四"));
+
+        db.soft_delete("a").unwrap();
+        assert!(db.search("改版", 10).unwrap().is_empty());
     }
 
     #[test]

@@ -1174,6 +1174,15 @@ pub fn mic_permission_request(state: State<'_, Arc<MicRouter>>) {
     }));
 }
 
+/// 今天页「记一条」/ 备忘卡 capture：与全局快捷键走同一条 Trigger 路径。
+/// 手机没连/未就绪时由 HUD 与现有路由给出失败提示，不伪造成功。
+#[tauri::command]
+pub async fn remote_mic_trigger(state: State<'_, Arc<MicRouter>>) -> Result<(), String> {
+    let router = state.inner().clone();
+    router.on_trigger().await;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn mic_permission_open_settings() -> Result<(), String> {
     desktop_audio::open_mic_settings()

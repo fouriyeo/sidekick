@@ -1,6 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/desktop/pages/today-page", () => ({
+  TodayPage: () => <div>today-page</div>,
+}));
 vi.mock("@/desktop/pages/content-page", () => ({
   ContentPage: () => <div>content-page</div>,
 }));
@@ -93,18 +96,18 @@ function pressShortcut(key: string) {
   fireEvent.keyDown(window, { key, metaKey: true });
 }
 
-describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板）", () => {
-  it("默认剪贴板（结论条），侧栏 5 个入口 + 底部设置，正常运行时不显示状态行", () => {
+describe("DesktopApp 简约 iOS 外壳（默认今天 / 工具快捷键不重排）", () => {
+  it("默认今天，侧栏 今天 + 工具 5 项 + 底部设置，正常运行时不显示状态行", () => {
     render(<DesktopApp />);
 
-    expect(screen.getByText("content-page")).toBeInTheDocument();
+    expect(screen.getByText("today-page")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "主导航" });
     expect(
       within(nav)
         .getAllByRole("button")
         .map((node) => node.textContent?.trim()),
-    ).toEqual(["剪贴板", "备忘录", "用量", "语音", "英语角"]);
-    for (const label of ["剪贴板", "备忘录", "用量", "语音", "英语角", "设置"]) {
+    ).toEqual(["今天", "剪贴板", "备忘录", "用量", "语音", "英语角"]);
+    for (const label of ["今天", "剪贴板", "备忘录", "用量", "语音", "英语角", "设置"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
     // 服务端口 / 手机台数 / AI 工作态都不再常驻（沉默即正常）。
@@ -113,7 +116,7 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板�
     expect(screen.queryByRole("button", { name: /^AI/ })).toBeNull();
   });
 
-  it("点击侧栏切换 6 个一级页", () => {
+  it("点击侧栏切换今天 / 工具 / 设置", () => {
     render(<DesktopApp />);
 
     fireEvent.click(screen.getByRole("button", { name: "备忘录" }));
@@ -133,6 +136,9 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板�
 
     fireEvent.click(screen.getByRole("button", { name: "剪贴板" }));
     expect(screen.getByText("content-page")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "今天" }));
+    expect(screen.getByText("today-page")).toBeInTheDocument();
   });
 
   it("⌘1–⌘6 切换一级页，⌘7 无动作", () => {
@@ -156,7 +162,7 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板�
     pressShortcut("1");
     expect(screen.getByText("content-page")).toBeInTheDocument();
 
-    // 一级只有 6 个视图，⌘7 不改变当前页。
+    // 工具快捷键仍到 ⌘6；⌘7 不改变当前页。
     pressShortcut("7");
     expect(screen.getByText("content-page")).toBeInTheDocument();
   });
@@ -168,8 +174,8 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板�
 
     fireEvent.keyDown(input, { key: "2", metaKey: true });
 
-    // 停在默认页（剪贴板），没有跳到 ⌘2 的备忘录。
-    expect(screen.getByText("content-page")).toBeInTheDocument();
+    // 停在默认页（今天），没有跳到 ⌘2 的备忘录。
+    expect(screen.getByText("today-page")).toBeInTheDocument();
     input.remove();
   });
 
@@ -194,7 +200,7 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板�
 
     render(<DesktopApp />);
 
-    fireEvent.click(screen.getByRole("button", { name: "AI：等你决定" }));
+    fireEvent.click(screen.getByRole("button", { name: /^AI 等你审批/ }));
     expect(connectionMock.requestFocus).toHaveBeenCalledWith("s-1");
   });
 
@@ -214,15 +220,15 @@ describe("DesktopApp 简约 iOS 外壳（D143 删概览 / D155 默认剪贴板�
     expect(screen.queryByRole("button", { name: /^AI/ })).toBeNull();
   });
 
-  it("旧 ?view=overview 与 ?view=sessions 都回默认页剪贴板", () => {
+  it("旧 ?view=overview 与 ?view=sessions 都回默认页今天", () => {
     window.history.pushState({}, "", "/?view=overview");
     render(<DesktopApp />);
-    expect(screen.getByText("content-page")).toBeInTheDocument();
+    expect(screen.getByText("today-page")).toBeInTheDocument();
 
     cleanup();
     window.history.pushState({}, "", "/?view=sessions");
     render(<DesktopApp />);
-    expect(screen.getByText("content-page")).toBeInTheDocument();
+    expect(screen.getByText("today-page")).toBeInTheDocument();
   });
 
   it("开发环境 ?view=memo 落到备忘录一级页", () => {

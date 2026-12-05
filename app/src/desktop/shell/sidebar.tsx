@@ -1,18 +1,15 @@
 import { cn } from "cn";
+import { ChevronRight } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useCloudAsrStore } from "@/desktop/features/models/cloud-asr-store";
 import { useAccessibilityStore } from "@/desktop/features/settings/accessibility-store";
-import {
-  DESKTOP_NAV,
-  DESKTOP_PRIMARY_NAV,
-  type DesktopView,
-  type SettingsSection,
-} from "@/desktop/lib/desktop-nav";
+import { useTodayPrivacyStore } from "@/desktop/features/today/privacy-store";
+import { DESKTOP_NAV, type DesktopView, type SettingsSection } from "@/desktop/lib/desktop-nav";
 import { useDesktopStatusStore } from "@/desktop/lib/desktop-status-store";
 import { SPRING_SLIDE } from "@/desktop/lib/motion";
 import type { DesktopConnection } from "@/desktop/use-desktop-connection";
-import { visibleSessions } from "@/shared/lib/sessions";
+import { displayStateText, sessionTitle, visibleSessions } from "@/shared/lib/sessions";
 import { SignalDot, type SignalStatus } from "@/shared/ui/signal-dot";
 
 type SidebarProps = {
@@ -41,7 +38,17 @@ export function Sidebar({ view, section, onSelect, onOpenSettings, connection }:
   const asking = visibleSessions(sessionList, {}).find((row) => row.display === "asking") ?? null;
   const serviceDown = connection.status === "error";
   const autoInputOff = autoInput !== null && !autoInput.trusted;
-  const showStatus = serviceDown || asking !== null;
+  const privacy = useTodayPrivacyStore((state) => state.on);
+  const homeItems = DESKTOP_NAV.filter((item) => item.group === "home");
+  const toolItems = DESKTOP_NAV.filter((item) => item.group === "tools" && item.id !== "settings");
+
+  // 「等了多久」每分钟走一格；没有 asking 时不起定时器。
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!asking) return;
+    const timer = window.setInterval(() => tick((value) => value + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, [asking]);
 
   return (
     <aside className="dsl-sidebar relative flex w-[224px] shrink-0 flex-col">
@@ -53,7 +60,18 @@ export function Sidebar({ view, section, onSelect, onOpenSettings, connection }:
       </div>
 
       <nav aria-label="主导航" className="flex flex-col gap-1 px-2.5">
-        {DESKTOP_PRIMARY_NAV.map((item) => (
+        {homeItems.map((item) => (
+          <NavItem
+            key={item.id}
+            label={item.label}
+            shortcut={item.shortcut}
+            icon={<item.icon aria-hidden="true" className="size-[17px]" strokeWidth={2.1} />}
+            active={view === item.id}
+            onClick={() => onSelect(item.id)}
+          />
+        ))}
+        <span className="sidebar-group-label">工具</span>
+        {toolItems.map((item) => (
           <NavItem
             key={item.id}
             label={item.label}
@@ -67,6 +85,10 @@ export function Sidebar({ view, section, onSelect, onOpenSettings, connection }:
         ))}
       </nav>
 
+      {asking && (
+        <AiWaitingLine asking={asking} privacy={privacy} onFocus={connection.requestFocus} />
+      )}
+
       <div className="mt-auto flex flex-col gap-1 px-2.5 pb-3">
         <NavItem
           label="设置"
@@ -78,24 +100,14 @@ export function Sidebar({ view, section, onSelect, onOpenSettings, connection }:
           onClick={() => onOpenSettings("root")}
         />
 
-        {showStatus && (
+        {serviceDown && (
           <div className="mt-2 flex flex-col gap-0.5 border-t border-border/70 pt-2">
-            {serviceDown && (
-              <StatusLine
-                level="error"
-                label="服务"
-                value="未启动"
-                onClick={() => onOpenSettings("connection")}
-              />
-            )}
-            {asking && (
-              <StatusLine
-                level="waiting"
-                label="AI"
-                value="等你决定"
-                onClick={() => connection.requestFocus(asking.id)}
-              />
-            )}
+            <StatusLine
+              level="error"
+              label="服务"
+              value="未启动"
+              onClick={() => onOpenSettings("connection")}
+            />
           </div>
         )}
       </div>
@@ -159,6 +171,55 @@ function NavItem({
       )}
     </button>
   );
+}
+
+/** 侧栏 AI 行：标题 + 等了多久，只在 asking 时出现；隐私模式遮住会话标题。 */
+function AiWaitingLine({
+  asking,
+  privacy,
+  onFocus,
+}: {
+  asking: { id: string; title: string | null; lastEventAt: number } & Parameters<
+    typeof displayStateText
+  >[0];
+  privacy: boolean;
+  onFocus: (id: string) => boolean;
+}) {
+  const title = sessionTitle(asking);
+  const wait = waitText(asking.lastEventAt);
+  const state = displayStateText(asking);
+  return (
+    <div className="sidebar-ai-wrap">
+      <button
+        type="button"
+        className="sidebar-ai"
+        aria-label={privacy ? `AI ${state}` : `AI ${state}：${title}，${wait}`}
+        title={privacy ? "AI 等你决定" : `${title} · ${wait}`}
+        onClick={() => onFocus(asking.id)}
+      >
+        <SignalDot status="waiting" pulse={false} className="size-[7px]" />
+        <span className="sidebar-ai-copy">
+          <b>AI {state}</b>
+          <span className="sidebar-ai-sub">
+            {privacy ? (
+              <span className="sidebar-ai-redacted" aria-hidden="true" />
+            ) : (
+              `「${title}」· ${wait}`
+            )}
+          </span>
+        </span>
+        <ChevronRight aria-hidden="true" className="sidebar-ai-chevron" />
+      </button>
+    </div>
+  );
+}
+
+function waitText(lastEventAt: number): string {
+  const minutes = Math.max(1, Math.floor((Date.now() - lastEventAt) / 60_000));
+  if (minutes < 60) return `等了 ${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `等了 ${hours} 小时`;
+  return "等了很久";
 }
 
 function StatusLine({

@@ -66,6 +66,8 @@ mod remote_mic;
 mod menu;
 mod memo;
 mod memo_protocol;
+#[cfg(desktop)]
+mod today;
 mod word;
 mod mic_protocol;
 #[cfg(mobile)]
@@ -149,6 +151,12 @@ pub fn run() {
                 word::desktop::WordHub::new(handle.clone()).map_err(std::io::Error::other)?,
             );
             app.manage(word.clone());
+
+            // 「今天」页：桌面本地日记 + 待办；不参与 WS 协议。
+            let today = std::sync::Arc::new(
+                today::TodayHub::new().map_err(std::io::Error::other)?,
+            );
+            app.manage(today.clone());
 
             // DSH AI 联动：回环监听 + 状态广播桥，WS 与设置页共用。
             let hook = dsh_hook::HookBridge::new(handle.clone());
@@ -334,6 +342,7 @@ pub fn run() {
             mic_router::mic_routing_save,
             mic_router::mic_permission_request,
             mic_router::mic_permission_open_settings,
+            mic_router::remote_mic_trigger,
             desktop_mic::accessibility_info,
             desktop_mic::accessibility_open_settings,
             desktop_mic::accessibility_request,
@@ -385,7 +394,15 @@ pub fn run() {
             word::desktop::word_consent,
             word::desktop::word_clipboard_candidates,
             word::desktop::word_tts,
-            word::desktop::word_export_markdown
+            word::desktop::word_export_markdown,
+            today::desktop::today_diary_get,
+            today::desktop::today_diary_save,
+            today::desktop::today_diary_week,
+            today::desktop::today_todo_list,
+            today::desktop::today_todo_add,
+            today::desktop::today_todo_toggle,
+            today::desktop::today_todo_remove,
+            today::desktop::today_search
         ]);
 
     #[cfg(mobile)]

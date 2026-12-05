@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useHookStore } from "@/desktop/features/hook/hook-store";
 import { useCloudAsrStore } from "@/desktop/features/models/cloud-asr-store";
 import { useAccessibilityStore } from "@/desktop/features/settings/accessibility-store";
+import { SearchPalette } from "@/desktop/features/today/components/search-palette";
+import { useSearchStore } from "@/desktop/features/today/search-store";
 import {
   type DesktopNav,
   type DesktopView,
@@ -12,6 +14,7 @@ import {
 import { ContentPage } from "@/desktop/pages/content-page";
 import { MemoPage } from "@/desktop/pages/memo-page";
 import { SettingsPage } from "@/desktop/pages/settings-page";
+import { TodayPage } from "@/desktop/pages/today-page";
 import { UsagePage } from "@/desktop/pages/usage-page";
 import { VoicePage } from "@/desktop/pages/voice-page";
 import { WordsPage } from "@/desktop/pages/words-page";
@@ -21,6 +24,7 @@ import { subscribeNavigate } from "@/shared/lib/tauri";
 import { Toaster } from "@/shared/ui/sonner";
 import "@/desktop/styles/ios.css";
 import "@/desktop/styles/usage.css";
+import "@/desktop/styles/today.css";
 import { useDesktopConnection } from "./use-desktop-connection";
 
 /** 输入框 / 下拉里不劫持 ⌘1–⌘6（浏览器默认的标签切换也不抢）。 */
@@ -102,6 +106,21 @@ export function DesktopApp() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // ⌘K：搜索面板（今天页的搜索按钮与全局快捷键共用同一个 store）。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== "k") return;
+      if (isTypingTarget(event.target)) return;
+      event.preventDefault();
+      const search = useSearchStore.getState();
+      if (search.open) search.closeSearch();
+      else search.openSearch();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
     <div className="desktop-ios flex h-dvh min-h-0 overflow-hidden bg-background text-foreground">
       <Sidebar
@@ -113,6 +132,7 @@ export function DesktopApp() {
       />
 
       <main className="dsl-main flex min-h-0 min-w-0 flex-1 flex-col">
+        {route.view === "today" && <TodayPage nav={nav} />}
         {route.view === "content" && <ContentPage />}
         {route.view === "memo" && <MemoPage />}
         {route.view === "usage" && <UsagePage />}
@@ -127,6 +147,7 @@ export function DesktopApp() {
         )}
       </main>
 
+      <SearchPalette nav={nav} />
       {/* 录音状态统一走屏幕顶部的 NSPanel（全屏可见）；应用内不再重复提示。 */}
       <Toaster position="bottom-right" />
     </div>

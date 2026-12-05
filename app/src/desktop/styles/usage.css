@@ -45,13 +45,11 @@ html.dark .dsl-usage {
 html[data-theme="dark"] .desktop-ios .dsl-usage-canvas,
 html.dark .desktop-ios .dsl-usage-canvas {
   background:
-    radial-gradient(760px 360px at 86% -10%, rgba(70, 214, 176, 0.055), transparent 62%),
-    radial-gradient(620px 320px at -4% 108%, rgba(91, 91, 214, 0.045), transparent 60%),
-    linear-gradient(180deg, #08151a 0%, #061013 40%, #040b0d 100%);
+    linear-gradient(180deg, #0a0a0b 0%, #050506 40%, #000000 100%);
 }
 
 html[data-theme="light"] .desktop-ios .dsl-usage-canvas {
-  background: linear-gradient(180deg, #f5f8f7 0%, #eef2f1 46%, #e9efee 100%);
+  background: linear-gradient(180deg, #f7f8fa 0%, #f1f3f5 46%, #eceff2 100%);
 }
 
 html.dsl-vibrancy .desktop-ios .dsl-usage-canvas {

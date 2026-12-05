@@ -1,0 +1,636 @@
+/* ============================================================================
+   「今天」页：四卡生活台 + ⌘K 搜索 + 侧栏 AI 行（2026-12-05）
+   ----------------------------------------------------------------------------
+   白卡沿用 ios.css 的 --card / --card-shadow；这里只放今天页的布局、四卡内部、
+   低饱和图标块、搜索面板与侧栏 AI 行。颜色只用 hex / CSS 变量，不用 oklch/
+   color-mix；网格用 12 栏，960 内容 730 时仍保持 7/5/6/6。
+   ========================================================================== */
+
+.today-body { margin-top: 18px; }
+
+.today-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.today-card-memo { grid-column: span 7; }
+.today-card-todo { grid-column: span 5; }
+.today-card-diary { grid-column: span 6; }
+.today-card-english { grid-column: span 6; }
+
+.today-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 15px 17px 12px;
+  color: var(--foreground);
+}
+
+.today-card-memo,
+.today-card-todo { min-height: 238px; }
+.today-card-diary,
+.today-card-english { min-height: 248px; }
+
+/* ---------- 卡片头 ---------- */
+.today-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 7px;
+}
+.today-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.today-card-action { margin-left: auto; display: flex; min-width: 0; align-items: center; }
+
+.today-tile {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border-radius: 9px;
+}
+.today-tile svg { width: 15px; height: 15px; }
+.today-tile-memo { background: #f4ecfa; color: #8e3db8; }
+.today-tile-todo { background: #e9f2fd; color: #0a6bcb; }
+.today-tile-diary { background: #fceef3; color: #c2185b; }
+.today-tile-english { background: #e9f5ee; color: #1d7a4f; }
+
+html[data-theme="dark"] .today-tile-memo { background: #2a2033; color: #d7a9f4; }
+html[data-theme="dark"] .today-tile-todo { background: #18283c; color: #8dbcf7; }
+html[data-theme="dark"] .today-tile-diary { background: #311f29; color: #f49ab8; }
+html[data-theme="dark"] .today-tile-english { background: #1b2c24; color: #8fd8ad; }
+
+.today-muted { margin: 0; color: var(--muted-foreground); font-size: 12.5px; }
+.today-error { margin: 0; color: var(--destructive); font-size: 12.5px; }
+
+/* ---------- 备忘录 ---------- */
+.today-memo-list { display: flex; flex-direction: column; }
+.today-memo-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 0;
+  border-radius: 8px;
+  outline: none;
+  cursor: pointer;
+}
+.today-memo-row + .today-memo-row { border-top: 0.5px solid var(--separator); }
+.today-memo-row.is-hero { min-height: 64px; }
+.today-memo-row:hover .today-memo-title { color: var(--signal); }
+.today-memo-row:focus-visible { box-shadow: 0 0 0 3px var(--focus-ring); }
+.today-memo-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+.today-memo-title {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-memo-row.is-hero .today-memo-title { font-size: 15.5px; font-weight: 600; }
+.today-memo-summary {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-memo-row.is-hero .today-memo-summary { font-size: 13px; }
+.today-memo-meta {
+  overflow: hidden;
+  color: var(--tertiary);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-memo-play {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.today-memo-play svg { width: 10px; height: 10px; fill: currentColor; stroke: none; }
+.today-memo-play:hover { color: var(--signal); }
+.today-memo-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 0;
+}
+.today-memo-empty b { font-size: 14px; font-weight: 400; }
+.today-memo-empty span { color: var(--muted-foreground); font-size: 12.5px; }
+.today-capture {
+  display: flex;
+  width: 100%;
+  height: 32px;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 9px;
+  background: var(--accent);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.today-capture svg { width: 14px; height: 14px; flex: 0 0 14px; }
+.today-capture span { flex: 1; }
+.today-capture kbd,
+.today-todo-add kbd {
+  border: 0.5px solid var(--separator);
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: var(--tertiary);
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 9.5px;
+}
+.today-capture:hover { color: var(--foreground); }
+
+/* ---------- 待办 ---------- */
+.today-todo-head-actions { display: flex; align-items: center; gap: 3px; }
+.today-count {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.today-todo-list { display: flex; flex-direction: column; }
+.today-todo-item {
+  position: relative;
+  display: flex;
+  min-height: 31px;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.today-todo-item input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.today-todo-box {
+  display: grid;
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  place-items: center;
+  border: 1.25px solid var(--separator);
+  border-radius: 50%;
+  color: transparent;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.today-todo-box svg { width: 11px; height: 11px; stroke-width: 3; }
+.today-todo-item input:checked + .today-todo-box {
+  border-color: var(--signal);
+  background: var(--signal);
+  color: var(--primary-foreground);
+}
+.today-todo-item input:focus-visible + .today-todo-box { box-shadow: 0 0 0 3px var(--focus-ring); }
+.today-todo-text {
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-todo-item.is-done .today-todo-text {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+  text-decoration-color: var(--separator);
+}
+.today-todo-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 10px 0;
+}
+.today-todo-empty b { font-size: 13px; font-weight: 400; }
+.today-todo-empty span { color: var(--muted-foreground); font-size: 11.5px; }
+.today-todo-add {
+  display: flex;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  border-top: 0.5px solid var(--separator);
+  color: var(--muted-foreground);
+}
+.today-todo-add svg { width: 13px; height: 13px; flex: 0 0 13px; }
+.today-todo-add input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+}
+.today-todo-add input::placeholder { color: var(--muted-foreground); }
+
+/* ---------- 日记 ---------- */
+.today-diary-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 66px;
+}
+.today-diary-date {
+  display: flex;
+  min-width: 44px;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+.today-diary-date b {
+  font-size: 38px;
+  font-weight: 600;
+  letter-spacing: -0.06em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.today-diary-date span {
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.today-diary-copy { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.today-diary-text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.today-diary-text.today-diary-placeholder { color: var(--muted-foreground); }
+.today-diary-meta { color: var(--tertiary); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.today-soft-button {
+  height: 28px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 999px;
+  padding: 0 10px;
+  background: var(--wash);
+  color: var(--signal);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.today-soft-button:hover { background: var(--accent); }
+.today-soft-button:disabled { cursor: not-allowed; opacity: 0.5; }
+.today-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin-top: auto;
+  border-top: 0.5px solid var(--separator);
+  padding-top: 8px;
+}
+.today-week-day {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--tertiary);
+  font-size: 9.5px;
+  line-height: 1.25;
+}
+.today-week-day b {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.today-week-day i {
+  width: 3px;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: transparent;
+}
+.today-week-day.has-entry i { background: var(--ios-pink); }
+.today-week-day.is-today b {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--wash);
+  color: var(--signal);
+}
+.today-week-day.is-today { color: var(--signal); }
+
+/* ---------- 英语 ---------- */
+.today-word {
+  overflow: hidden;
+  margin: 2px 0 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.today-word:disabled { cursor: default; opacity: 1; }
+.today-phonetic {
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.today-definition {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.today-word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+}
+.today-word-chips-label { margin-right: 1px; color: var(--muted-foreground); font-size: 10.5px; }
+.today-word-chip {
+  height: 22px;
+  border: 0.5px solid var(--separator);
+  border-radius: 999px;
+  padding: 0 7px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.today-word-chip:hover { background: var(--accent); color: var(--foreground); }
+.today-word-chip:disabled { cursor: default; }
+.today-english-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: auto;
+  padding-top: 10px;
+}
+.today-english-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+}
+.today-english-empty b { font-size: 13.5px; font-weight: 400; }
+.today-english-empty span { color: var(--muted-foreground); font-size: 11.5px; }
+.today-english-empty button { margin-top: 4px; }
+
+/* ---------- 隐私占位（不渲染正文） ---------- */
+.today-redacted {
+  display: inline-block;
+  height: 0.82em;
+  border-radius: 3px;
+  background: var(--muted);
+  vertical-align: -0.05em;
+}
+.today-diary-text .today-redacted { display: block; height: 11px; margin: 3px 0; }
+.today-definition .today-redacted { display: block; height: 10px; margin: 3px 0; }
+
+/* ---------- 侧栏：分组标签 + AI 行 ---------- */
+.sidebar-group-label {
+  padding: 10px 10px 3px;
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  line-height: 1;
+}
+.sidebar-ai-wrap {
+  margin: 8px 10px 0;
+  border-top: 0.5px solid var(--separator);
+  padding-top: 8px;
+}
+.sidebar-ai {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 9px;
+  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+html[data-theme="dark"] .sidebar-ai { background: rgba(255, 255, 255, 0.05); }
+.sidebar-ai:hover { background: var(--sidebar-item-hover); }
+.sidebar-ai-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+.sidebar-ai-copy b { font-size: 12px; font-weight: 500; line-height: 1.2; }
+.sidebar-ai-sub {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-ai-redacted {
+  display: inline-block;
+  width: 96px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--muted);
+  vertical-align: 0;
+}
+.sidebar-ai-chevron { width: 12px; height: 12px; flex: 0 0 12px; color: var(--tertiary); }
+
+/* ---------- ⌘K 搜索 ---------- */
+.today-search-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  border: 0;
+  background: rgba(20, 20, 24, 0.18);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+.today-search-panel {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  z-index: 80;
+  display: flex;
+  width: 560px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 160px);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 24px 64px -24px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  transform: translateX(-50%);
+}
+html[data-theme="dark"] .today-search-panel {
+  box-shadow: 0 28px 72px -24px rgba(0, 0, 0, 0.9), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+}
+.today-search-field {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 0.5px solid var(--separator);
+  padding: 14px 16px;
+}
+.today-search-field svg { width: 17px; height: 17px; color: var(--muted-foreground); }
+.today-search-field input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 15px;
+}
+.today-search-field input::placeholder { color: var(--muted-foreground); }
+.today-search-field input:disabled { cursor: not-allowed; }
+.today-search-field kbd {
+  border: 0.5px solid var(--separator);
+  border-radius: 5px;
+  padding: 1px 6px;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 10px;
+}
+.today-search-list {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+}
+.today-search-result {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 9px;
+  padding: 9px 10px;
+  background: none;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+.today-search-result:hover,
+.today-search-result.is-active { background: var(--accent); }
+.today-search-kind { width: 34px; flex: 0 0 34px; font-size: 10px; line-height: 1.2; }
+.today-search-kind.is-diary { color: #c2185b; }
+.today-search-kind.is-memo { color: #8e3db8; }
+.today-search-kind.is-word { color: #1d7a4f; }
+.today-search-kind.is-todo { color: #0a6bcb; }
+.today-search-copy { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+.today-search-copy b {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-search-copy span {
+  overflow: hidden;
+  margin-top: 1px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-search-chevron { width: 13px; height: 13px; flex: 0 0 13px; color: var(--tertiary); }
+.today-search-note {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.today-search-note.is-error { color: var(--destructive); }
+.today-search-foot {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 14px;
+  border-top: 0.5px solid var(--separator);
+  padding: 8px 14px 10px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.today-search-foot kbd {
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  font-size: 9.5px;
+}
+
+/* ---------- 960 / 窄窗：内容 730，仍 7/5/6/6 ---------- */
+@media (max-width: 1040px) {
+  .today-grid { gap: 16px; }
+  .today-card { padding: 14px 15px 11px; }
+  .today-diary-top { gap: 10px; }
+  .today-diary-date b { font-size: 34px; }
+  .today-memo-row.is-hero .today-memo-title { font-size: 14.5px; }
+  .today-memo-row.is-hero .today-memo-summary { font-size: 12.5px; }
+  .today-definition { font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-todo-box,
+  .today-capture,
+  .today-soft-button { transition: none; }
+}

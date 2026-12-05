@@ -926,6 +926,49 @@ export function installTauriMock(): void {
       rightCommand: "右 Command",
     })[key] ?? key;
 
+  // ── 今天（浏览器 mock）───────────────────────────────────────────────
+  const todayDiary = new Map<string, string>([
+    [dayLabel(0), "下午去看了海，风很大。回来把今天首页的想法写清楚了。"],
+  ]);
+  const todayTodos = [
+    {
+      id: "todo-1",
+      text: "给妈妈回电话",
+      done: true,
+      day: dayLabel(0),
+      createdAt: Date.now() - 3_600_000,
+      doneAt: Date.now() - 1_200_000,
+      carriedFrom: null,
+    },
+    {
+      id: "todo-2",
+      text: "取快递",
+      done: true,
+      day: dayLabel(0),
+      createdAt: Date.now() - 3_000_000,
+      doneAt: Date.now() - 900_000,
+      carriedFrom: null,
+    },
+    {
+      id: "todo-3",
+      text: "写周报",
+      done: false,
+      day: dayLabel(0),
+      createdAt: Date.now() - 2_400_000,
+      doneAt: null,
+      carriedFrom: null,
+    },
+    {
+      id: "todo-4",
+      text: "预约牙医",
+      done: false,
+      day: dayLabel(0),
+      createdAt: Date.now() - 1_800_000,
+      doneAt: null,
+      carriedFrom: null,
+    },
+  ];
+
   const internals: MockInternals = {
     async invoke(command, args) {
       if (command === "app_role") return role;
@@ -1292,6 +1335,116 @@ export function installTauriMock(): void {
       }
       if (command === "word_export_markdown") {
         return `# 英语角词库（${mockWordState.items.length} 个词）\n\n## throughput\n- 吞吐量；处理量\n`;
+      }
+
+      // ── 今天 ────────────────────────────────────────────────────────────
+      if (command === "remote_mic_trigger") return null;
+      if (command === "today_diary_get") {
+        const day = String(args?.day ?? "");
+        const text = todayDiary.get(day);
+        return text ? { day, text, updatedAt: Date.now() } : null;
+      }
+      if (command === "today_diary_save") {
+        const day = String(args?.day ?? "");
+        const text = String(args?.text ?? "").trim();
+        if (!day) throw new Error("缺少日期");
+        if (!text) {
+          todayDiary.delete(day);
+          return null;
+        }
+        todayDiary.set(day, text);
+        return { day, text, updatedAt: Date.now() };
+      }
+      if (command === "today_diary_week") {
+        const start = String(args?.start ?? "");
+        const end = String(args?.end ?? "");
+        return [...todayDiary.entries()]
+          .filter(([day]) => day >= start && day <= end)
+          .map(([day]) => ({ day, hasEntry: true, updatedAt: Date.now() }));
+      }
+      if (command === "today_todo_list") {
+        const day = String(args?.day ?? "");
+        return todayTodos.filter((todo) => todo.day === day);
+      }
+      if (command === "today_todo_add") {
+        const text = String(args?.text ?? "").trim();
+        if (!text) throw new Error("待办内容不能为空");
+        const todo = {
+          id: `todo-${Date.now()}`,
+          text,
+          done: false,
+          day: String(args?.day ?? ""),
+          createdAt: Date.now(),
+          doneAt: null,
+          carriedFrom: null,
+        };
+        todayTodos.push(todo);
+        return todo;
+      }
+      if (command === "today_todo_toggle") {
+        const todo = todayTodos.find((item) => item.id === args?.id);
+        if (!todo) throw new Error("待办不存在");
+        todo.done = Boolean(args?.done);
+        todo.doneAt = todo.done ? Date.now() : null;
+        return todo;
+      }
+      if (command === "today_todo_remove") {
+        const index = todayTodos.findIndex((item) => item.id === args?.id);
+        if (index >= 0) todayTodos.splice(index, 1);
+        return null;
+      }
+      if (command === "today_search") {
+        const query = String(args?.query ?? "")
+          .trim()
+          .toLowerCase();
+        if (!query) return [];
+        const hits: Array<Record<string, unknown>> = [];
+        for (const [day, text] of todayDiary) {
+          if (text.toLowerCase().includes(query)) {
+            hits.push({
+              kind: "diary",
+              id: day,
+              title: text.slice(0, 56),
+              subtitle: `${day} · 日记`,
+              at: Date.now(),
+            });
+          }
+        }
+        for (const todo of todayTodos) {
+          if (todo.text.toLowerCase().includes(query)) {
+            hits.push({
+              kind: "todo",
+              id: todo.id,
+              title: todo.text,
+              subtitle: todo.done ? "待办 · 已完成" : "待办 · 未完成",
+              at: todo.createdAt,
+            });
+          }
+        }
+        for (const memo of memos) {
+          const haystack = `${memo.title} ${memo.summary ?? ""} ${memo.transcript}`.toLowerCase();
+          if (haystack.includes(query)) {
+            hits.push({
+              kind: "memo",
+              id: memo.id,
+              title: memo.title,
+              subtitle: memo.summary ?? memo.transcript.slice(0, 80),
+              at: memo.createdAt,
+            });
+          }
+        }
+        for (const word of mockWordState.items) {
+          if (word.word.toLowerCase().includes(query) || word.zh.toLowerCase().includes(query)) {
+            hits.push({
+              kind: "word",
+              id: word.word,
+              title: word.word,
+              subtitle: word.zh,
+              at: Date.now(),
+            });
+          }
+        }
+        return hits.sort((left, right) => Number(right.at) - Number(left.at)).slice(0, 30);
       }
 
       if (command === "memo_list") return memos.map(memoSummary);

@@ -13,7 +13,7 @@
 .desktop-ios,
 :root.desktop-ios {
   /* ---- 浅色：iOS 分组列表（content layer 不透明） ---- */
-  --background: #f2f2f7;
+  --background: #ffffff;
   --foreground: #1c1c1e;
   --card: #ffffff;
   --card-foreground: #1c1c1e;
@@ -21,12 +21,12 @@
   --popover-foreground: #1c1c1e;
   --primary: #0a7764;
   --primary-foreground: #ffffff;
-  --secondary: #f2f2f7;
+  --secondary: #f5f6f8;
   --secondary-foreground: #1c1c1e;
-  --muted: #f2f2f7;
+  --muted: #f5f6f8;
   --muted-foreground: #6c6c70;   /* D144 无障碍：原 #8a8a8e 在白卡上只有 3.44:1，不达 4.5 */
   --tertiary: #b9b9c0;
-  --accent: #eceef1;
+  --accent: #f4f5f7;
   --accent-foreground: #1c1c1e;
   --destructive: #d1372c;
   --destructive-foreground: #ffffff;
@@ -61,7 +61,7 @@
   /* ---- 材料：凝态玻璃（D144）----
      一个光向（顶棱亮、底棱暗）+ 一条弹簧曲线 + 两种物理（凸起 / 凹槽）。
      tint 按面积分级：控件层 .34，侧栏这种大面积 .52。 */
-  --sidebar: #ececef;
+  --sidebar: #fafbfc;
   --g-base: 255, 255, 255;
   --g-tint: 0.34;
   --g-tint-panel: 0.52;
@@ -103,7 +103,7 @@
   --button-secondary-hover: rgba(120, 120, 128, 0.18);
   --seg-thumb: #ffffff;
   --card-shadow:
-    0 0 0 0.5px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.04),
+    0 0 0 0.75px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04),
     0 10px 28px -24px rgba(0, 0, 0, 0.4);
   --card-highlight: inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
   --popover-shadow:
@@ -111,9 +111,7 @@
   --focus-ring: rgba(10, 119, 100, 0.28);
   /* 氛围背景（D144）：窗口不透明，玻璃背后只有应用自己的画布。
      把环境光提到能看见的档位，玻璃才有东西可透。 */
-  --ambient-a: rgba(10, 119, 100, 0.22);
-  --ambient-b: rgba(40, 97, 140, 0.18);
-  --topbar-fade: rgba(244, 244, 248, 0.995);
+  --topbar-fade: rgba(255, 255, 255, 0.995);
 
   color-scheme: light;
   font-family:
@@ -194,8 +192,6 @@ html[data-theme="dark"] .desktop-ios,
   --popover-shadow:
     0 18px 48px -16px rgba(0, 0, 0, 0.8), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
   --focus-ring: rgba(63, 196, 160, 0.34);
-  --ambient-a: rgba(63, 196, 160, 0.20);
-  --ambient-b: rgba(10, 132, 255, 0.07);
   --topbar-fade: rgba(2, 2, 3, 0.99);
 
   color-scheme: dark;
@@ -206,10 +202,7 @@ html[data-theme="dark"] .desktop-ios,
    -------------------------------------------------------------------------- */
 
 .desktop-ios {
-  background:
-    radial-gradient(1200px 520px at 18% -12%, var(--ambient-a), transparent 68%),
-    radial-gradient(900px 480px at 92% 0%, var(--ambient-b), transparent 70%),
-    var(--background);
+  background: var(--background);
 }
 
 /* 动效令牌（D89）：回弹用 back-out（y>1 允许过冲），按压进入用快出曲线 */
@@ -890,7 +883,7 @@ html[data-theme="dark"] .desktop-ios select,
 
 .dsl-sidebar {
   /* 侧栏是大面积材质：tint 比控件层高（.52 vs .34），否则纯色背景下和内容区糊成一片 */
-  background: rgba(var(--g-base), var(--g-tint-panel));
+  background: var(--sidebar);
   -webkit-backdrop-filter: blur(var(--g-blur)) saturate(var(--g-sat));
   backdrop-filter: blur(var(--g-blur)) saturate(var(--g-sat));
   /* 直角贴窗口边：只画顶棱 + 内侧分界，不画四边 */
@@ -1121,10 +1114,7 @@ html.dsl-vibrancy .desktop-ios {
 
 html.dsl-vibrancy .dsl-main {
   position: relative;
-  background:
-    radial-gradient(1200px 520px at 18% -12%, var(--ambient-a), transparent 68%),
-    radial-gradient(900px 480px at 92% 0%, var(--ambient-b), transparent 70%),
-    var(--background);
+  background: var(--background);
 }
 
 /* vibrancy 下窗口背后是真的桌面壁纸 —— 这才是玻璃最该成立的场合。

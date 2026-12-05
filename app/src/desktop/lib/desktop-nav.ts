@@ -1,10 +1,18 @@
 import type { LucideIcon } from "lucide-react";
-import { AudioLines, Clipboard, Gauge, Languages, NotebookPen, Settings } from "lucide-react";
+import {
+  AudioLines,
+  Clipboard,
+  Gauge,
+  House,
+  Languages,
+  NotebookPen,
+  Settings,
+} from "lucide-react";
 
 /**
  * 电脑端「简约 iOS」导航模型（2026-11-14，D143）。
  *
- * 一级 6 个：剪贴板 ⌘1 / 备忘录 ⌘2 / 用量 ⌘3 / 语音 ⌘4 / 英语角 ⌘5 / 设置 ⌘6。
+ * 一级：今天（无快捷键，侧栏首项）+ 工具 5 个（剪贴板 ⌘1 / 备忘录 ⌘2 / 用量 ⌘3 / 语音 ⌘4 / 英语角 ⌘5）+ 设置 ⌘6。
  * 设置固定在侧栏底部，侧栏上半有 5 个入口。语音是**单页**（百炼配置 / 关键词 /
  * 语音用量三段纵向排列），内部不再 push；英语角也是单页 + 页内 push 详情。
  *
@@ -12,11 +20,10 @@ import { AudioLines, Clipboard, Gauge, Languages, NotebookPen, Settings } from "
  * 最近一次语音）全是「应用自检」，读完不改变用户接下来的动作——服务坏了当场
  * 就能感觉到、AI 状态在 DSH 里、语音结果已经落在光标处。真正需要出手的信号
  * （服务未启动 / AI 等你决定）收进侧栏一行。
- * 默认页 / 兜底页 = 剪贴板（D155：D143 的用量首屏是报表，与「外设」定位反向，且菜单栏
- * 看板已经承担「扫一眼」；剪贴板首屏第一条是结论条，直接回答「现在有什么值得取」）。
+ * 默认页 / 兜底页 = 今天（工作台）；工具入口与快捷键不重排。
  * 旧视图 id 仍是 `content`（`?view=content` / `?view=clipboard` 两个别名都落到它）。
  */
-export type DesktopView = "content" | "memo" | "usage" | "voice" | "settings" | "words";
+export type DesktopView = "today" | "content" | "memo" | "usage" | "voice" | "settings" | "words";
 
 /** 设置里的二级页；`root` 是设置首页那张列表（语音不在设置里）。 */
 export type SettingsSection =
@@ -42,16 +49,19 @@ export type DesktopNavItem = {
   label: string;
   shortcut: string;
   icon: LucideIcon;
+  /** 侧栏分组：今天 / 工具（设置固定底部，也归 tools）。 */
+  group: "home" | "tools";
 };
 
 /** 一级导航（侧栏顺序）；`shortcut` 是 ⌘ 数字的唯一来源，设置固定底部。 */
 export const DESKTOP_NAV: readonly DesktopNavItem[] = [
-  { id: "content", label: "剪贴板", shortcut: "⌘1", icon: Clipboard },
-  { id: "memo", label: "备忘录", shortcut: "⌘2", icon: NotebookPen },
-  { id: "usage", label: "用量", shortcut: "⌘3", icon: Gauge },
-  { id: "voice", label: "语音", shortcut: "⌘4", icon: AudioLines },
-  { id: "words", label: "英语角", shortcut: "⌘5", icon: Languages },
-  { id: "settings", label: "设置", shortcut: "⌘6", icon: Settings },
+  { id: "today", label: "今天", shortcut: "", icon: House, group: "home" },
+  { id: "content", label: "剪贴板", shortcut: "⌘1", icon: Clipboard, group: "tools" },
+  { id: "memo", label: "备忘录", shortcut: "⌘2", icon: NotebookPen, group: "tools" },
+  { id: "usage", label: "用量", shortcut: "⌘3", icon: Gauge, group: "tools" },
+  { id: "voice", label: "语音", shortcut: "⌘4", icon: AudioLines, group: "tools" },
+  { id: "words", label: "英语角", shortcut: "⌘5", icon: Languages, group: "tools" },
+  { id: "settings", label: "设置", shortcut: "⌘6", icon: Settings, group: "tools" },
 ];
 
 /** 侧栏上半部分的一级项（设置单独固定在底部）。 */
@@ -68,6 +78,7 @@ export const SETTINGS_SECTION_TITLE: Record<Exclude<SettingsSection, "root">, st
 
 /** 一级导航的标题（页头用）。 */
 export const VIEW_TITLE: Record<DesktopView, string> = {
+  today: "今天",
   content: "剪贴板",
   memo: "备忘录",
   usage: "用量",
@@ -88,6 +99,7 @@ export function viewForShortcut(key: string): DesktopView | null {
 
 /** 浏览器开发时 ?view=… 的兼容映射（旧名字保留，方便直接打开某一页）。 */
 const VIEW_ALIASES: Record<string, DesktopRoute> = {
+  today: { view: "today", section: "root" },
   content: { view: "content", section: "root" },
   // 剪贴板是一级页，两个名字都保留。
   clipboard: { view: "content", section: "root" },
@@ -107,9 +119,9 @@ const VIEW_ALIASES: Record<string, DesktopRoute> = {
   messages: { view: "settings", section: "messages" },
   accessibility: { view: "settings", section: "accessibility" },
   about: { view: "settings", section: "about" },
-  // 「概览」与会话列表已下线（D143），旧链接回默认页（D155 起是剪贴板）。
-  overview: { view: "content", section: "root" },
-  sessions: { view: "content", section: "root" },
+  // 「概览」与会话列表已下线（D143）；旧链接回新的默认「今天」。
+  overview: { view: "today", section: "root" },
+  sessions: { view: "today", section: "root" },
 };
 
 function isSettingsSection(value: string | null): value is SettingsSection {
@@ -125,7 +137,7 @@ function isSettingsSection(value: string | null): value is SettingsSection {
 
 /** 浏览器开发时可用 ?view=voice 或 ?view=settings&section=hook 直接打开；生产构建恒为剪贴板。 */
 export function initialRoute(): DesktopRoute {
-  const fallback: DesktopRoute = { view: "content", section: "root" };
+  const fallback: DesktopRoute = { view: "today", section: "root" };
   if (!import.meta.env.DEV || typeof window === "undefined") return fallback;
 
   const params = new URLSearchParams(window.location.search);

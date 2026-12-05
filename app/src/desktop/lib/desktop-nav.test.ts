@@ -6,8 +6,9 @@ describe("桌面一级导航", () => {
     window.history.pushState({}, "", "/");
   });
 
-  it("侧栏顺序与快捷键为 6 项，设置固定底部", () => {
+  it("侧栏顺序为 今天 + 工具 5 项 + 设置，工具快捷键不重排", () => {
     expect(DESKTOP_NAV.map((item) => [item.id, item.label, item.shortcut])).toEqual([
+      ["today", "今天", ""],
       ["content", "剪贴板", "⌘1"],
       ["memo", "备忘录", "⌘2"],
       ["usage", "用量", "⌘3"],
@@ -16,6 +17,7 @@ describe("桌面一级导航", () => {
       ["settings", "设置", "⌘6"],
     ]);
     expect(DESKTOP_PRIMARY_NAV.map((item) => item.id)).toEqual([
+      "today",
       "content",
       "memo",
       "usage",
@@ -45,15 +47,23 @@ describe("桌面一级导航", () => {
     expect(viewForShortcut("5")).toBe(byShortcut.get("⌘5"));
   });
 
-  it("默认页与兜底页都是剪贴板（D155，取代 D143 的用量）", () => {
-    expect(initialRoute()).toEqual({ view: "content", section: "root" });
+  it("默认页与兜底页都是今天", () => {
+    expect(initialRoute()).toEqual({ view: "today", section: "root" });
   });
 
-  it("旧 ?view=overview / ?view=sessions 回落到默认页剪贴板", () => {
+  it("旧 ?view=overview / ?view=sessions 回落到今天", () => {
     window.history.pushState({}, "", "/?view=overview");
-    expect(initialRoute().view).toBe("content");
+    expect(initialRoute().view).toBe("today");
 
     window.history.pushState({}, "", "/?view=sessions");
+    expect(initialRoute().view).toBe("today");
+  });
+
+  it("?view=today 直达今天，?view=content 仍是剪贴板", () => {
+    window.history.pushState({}, "", "/?view=today");
+    expect(initialRoute().view).toBe("today");
+
+    window.history.pushState({}, "", "/?view=content");
     expect(initialRoute().view).toBe("content");
   });
 

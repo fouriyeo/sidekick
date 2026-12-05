@@ -8,7 +8,7 @@
  * 输出：artifacts/desktop-ios-qa/*.png + qa.json
  *
  * 检查：控制台错误、横向溢出、视口、浅/深两套主题、1180 与 960 两个宽度、
- * 7 个一级视图（含设置）+ 6 个设置二级页 +「语音」一级页三段（滚动截图）。只读，不改代码。
+ * 8 个一级视图（含今天/设置）+ 6 个设置二级页 +「语音」一级页三段（滚动截图）。只读，不改代码。
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -25,6 +25,7 @@ const noShots = process.argv.includes("--no-shots");
 
 /** 一级页（显式列出；侧栏上半 剪贴板/备忘录/用量/语音/英语角，设置固定在底部；D129 删概览）。 */
 const PRIMARY_PAGES = [
+  { name: "today", view: "today", label: "今天" },
   { name: "clipboard", view: "content", label: "剪贴板" },
   { name: "memo", view: "memo", label: "备忘录" },
   { name: "usage", view: "usage", label: "用量" },

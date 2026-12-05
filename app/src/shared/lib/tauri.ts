@@ -35,6 +35,7 @@ import {
   type RemoteMicAckCode,
   type RemoteMicAction,
 } from "@/protocol/remote-mic";
+import type { DiaryDay, DiaryEntry, SearchHit, TodoItem } from "@/protocol/today";
 import {
   isWordChangedEvent,
   type WordDetail,
@@ -244,6 +245,7 @@ const COMMANDS = {
   micRoutingSave: "mic_routing_save",
   micPermissionRequest: "mic_permission_request",
   micPermissionOpenSettings: "mic_permission_open_settings",
+  remoteMicTrigger: "remote_mic_trigger",
   sendRemoteMicAck: "send_remote_mic_ack",
   sendRemoteMicStatus: "send_remote_mic_status",
   remoteMicPrepare: "remote_mic_prepare",
@@ -284,6 +286,14 @@ const COMMANDS = {
   memoSyncNow: "memo_sync_now",
   memoSyncPending: "memo_sync_pending",
   memoPairCodeCreate: "memo_pair_code_create",
+  todayDiaryGet: "today_diary_get",
+  todayDiarySave: "today_diary_save",
+  todayDiaryWeek: "today_diary_week",
+  todayTodoList: "today_todo_list",
+  todayTodoAdd: "today_todo_add",
+  todayTodoToggle: "today_todo_toggle",
+  todayTodoRemove: "today_todo_remove",
+  todaySearch: "today_search",
   wordList: "word_list",
   wordGet: "word_get",
   wordAdd: "word_add",
@@ -1247,4 +1257,44 @@ export function sendRemoteMicAck(input: {
     ok: input.ok,
     code: input.code ?? null,
   });
+}
+
+// ── 今天（桌面本地日记 / 待办 / 搜索）─────────────────────────────────────
+
+export function todayDiaryGet(day: string): Promise<DiaryEntry | null> {
+  return invoke<DiaryEntry | null>(COMMANDS.todayDiaryGet, { day });
+}
+
+/** 空文本 = 删除当天的日记；返回 null。 */
+export function todayDiarySave(day: string, text: string): Promise<DiaryEntry | null> {
+  return invoke<DiaryEntry | null>(COMMANDS.todayDiarySave, { day, text });
+}
+
+export function todayDiaryWeek(start: string, end: string): Promise<DiaryDay[]> {
+  return invoke<DiaryDay[]>(COMMANDS.todayDiaryWeek, { start, end });
+}
+
+export function todayTodoList(day: string): Promise<TodoItem[]> {
+  return invoke<TodoItem[]>(COMMANDS.todayTodoList, { day });
+}
+
+export function todayTodoAdd(day: string, text: string): Promise<TodoItem> {
+  return invoke<TodoItem>(COMMANDS.todayTodoAdd, { day, text });
+}
+
+export function todayTodoToggle(id: string, done: boolean): Promise<TodoItem> {
+  return invoke<TodoItem>(COMMANDS.todayTodoToggle, { id, done });
+}
+
+export function todayTodoRemove(id: string): Promise<void> {
+  return invoke<void>(COMMANDS.todayTodoRemove, { id });
+}
+
+export function todaySearch(query: string): Promise<SearchHit[]> {
+  return invoke<SearchHit[]>(COMMANDS.todaySearch, { query });
+}
+
+/** 桌面：触发一次与全局快捷键相同的「手机录音」动作（今天页「记一条」）。 */
+export function remoteMicTrigger(): Promise<void> {
+  return invoke<void>(COMMANDS.remoteMicTrigger);
 }

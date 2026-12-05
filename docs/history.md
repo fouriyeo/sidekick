@@ -227,3 +227,10 @@
 - 目标：语音已经落进输入框之后，不该继续占着系统剪贴板——否则下一次 ⌘V 会粘出这段语音，敏感文字也会一直躺在系统剪贴板里；反过来只复制没粘贴时必须保留，那是唯一能拿到字的地方。
 - 改动：`clipboard_manager.rs` 新增 `clear_system_text()`（写空串、走同一条 `skip_next` 通道，历史不动）；`desktop_mic.rs::insert_transcript` 在 `outcome = inserted` 时起一个后台线程，250ms 后清空（合成 ⌘V 后目标应用是异步读剪贴板的，立刻清会粘出空）；新增 `clears_clipboard()` 判定与单测。
 - 证据：`cargo test --lib` 全绿（新增 1 项）；粘贴时序与"偶尔粘出空"的坑记入 [pitfalls §23](engineering/pitfalls.md)。
+
+
+## 2026-12-05 · 桌面首页改为「今天」：生活台四卡 + 工具留侧栏（D159）
+
+- 背景：用户要求给项目加「工作台」并作为首页，先调研市面工作台，再起真实用户子代理评审，最后出 HTML 示意图。第一版 AI 中控台被否；第二版生活台四卡，两轮共 8 个用户评审。结论：备忘左上、待办第二、日记/英语降级、搜索刚需、隐私不够、AI 回侧栏；名字 4/4 选「今天」。用户同时否掉绿色渐变，要求白色/浅灰/纯白。
+- 落地：默认页/兜底页改 today；侧栏「今天」+「工具」5 项 + 设置（⌘1–⌘6 不重排）；今天页四卡（备忘 7 / 待办 5 / 日记 6 / 英语 6）；新增 `today.db`（日记 + 待办 + 跨日迁移）与 `today_search`（日记/待办/生词 + 备忘标题/摘要/全文/分段）；⌘K 搜索面板；⌘⇧H 隐私（正文不渲染 DOM）；侧栏 AI 行（只 asking，标题 + 等待时长，隐私遮标题）；记一条复用 `MicRouter::on_trigger`；全局去 ambient、纯白画布、0.75px 描边、低饱和图标；用量页画布也中性化。
+- 证据：`pnpm typecheck` / `lint` / `build` 通过；`pnpm test` 1007 tests 全绿（新增 today store / 隐私 / 日记卡 / 搜索面板 + 导航/默认页更新）；`qa-desktop-ios` 72 张截图（含今天页、1180/960、浅深）无溢出/console error；CDP 实测 ⌘K 搜「牙医」、隐私后 DOM 无日记/备忘/单词、日记保存、待办新增到 2/5、记一条 toast。设计/评审/规格在 `artifacts/workbench/`；文档 `docs/prd/today/`、`docs/engineering/today.md`、D159。

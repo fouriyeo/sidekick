@@ -105,6 +105,16 @@ pub struct MemoDetail {
     pub audio_path: Option<String>,
 }
 
+/// 搜索命中：id/title/snippet/at；供「今天」页的 ⌘K 聚合。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoSearchHit {
+    pub id: String,
+    pub title: String,
+    pub snippet: String,
+    pub at: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MemoSegment {
