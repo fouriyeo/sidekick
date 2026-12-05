@@ -279,6 +279,15 @@ owner: engineering
 - 顺带：plist 是 XML，路径里有 `&` / `<` 必须转义（用户名或目录名带这些字符时才会炸，测试里直接断言）。`LimitLoadToSessionType=Aqua` 防止 ssh/单用户模式去拉 GUI App。
 - 补一条部署相关的：**从 DMG 里直接运行**（或触发 App Translocation）时，`current_exe()` 是 `/Volumes/…` 或随机隔离路径，登录项会写进一个卸载后就消失的路径——登录时静默失败。判据是「下一次从 `/Applications` 正常启动会自愈」：每次启动都按当前真实路径重写 plist，所以只要用户是用 DMG 拖进去再打开，就不用特意处理；排障时先看 plist 里的路径是不是还在。
 
+## 25. Dock 里宽 0 的「幽灵小圆点」（2026-12-05）
+
+- 症状：Dock 的「最近使用」区（两根竖线之间）多出一格**宽 0** 的条目——图标没有，底下只有一个 12px 的运行小圆点，紧挨分隔线；`com.apple.dock.plist` 的 `recent-apps` 里甚至查不到它。用户视角是「是不是有软件挤进来了、图标没显示出来」。
+- 怎么确诊（别靠截图猜）：直接读 Dock 的无障碍树，`scripts/fix-dock-ghost.sh --dry-run` 会逐条打印。`AXDockItem` 的 `size` 是「宽高」拼在一起的字符串：`3951` = 39×51 正常卡片，`012` = 0×12 幽灵条目，`1751` = 17×51 的分隔线（`AXSeparatorDockItem`）；`AXFolderDockItem` / `AXTrashDockItem` 是下载和废纸篓。命中 `size=0×12` 且 `AXIsApplicationRunning=true` 即确诊。
+- 别急着下「图标丢了」或「切 Accessory 就没 Dock 图标」的结论。实测：把 App 切回 Regular（显示窗口），那格**不会自愈**；`killall Dock` 之后条目直接消失，而且同一个 App 在 Accessory（窗口隐藏）状态下也能是完整的 39×51 卡片。所以是 Dock 侧的记录坏了，不是 App 少画图标、也不是图标资源问题（`icon.icns` 各档尺寸齐全、`NSWorkspace` 渲染正常）。
+- 最可能的生产路径：`Info.plist` 没写 `LSUIElement`，App 以**普通 App 身份**出生（窗口 `visible: true` 先建好），setup 里才切 `Accessory`。那几十毫秒的 Regular 窗口期足够让 Dock 先记一条最近使用，随后图标不再填充，留下 0 宽残影。这条没做到稳定复现（窗口太窄），按「最可能」记。
+- 正确做法：`app/src-tauri/Info.plist` 加 `LSUIElement = true`（Tauri 自动合并），App 从启动那一刻就是菜单栏 agent；窗口显示时照旧走 `activation::window_shown` 切 Regular，D112 的行为不变。附带收益：启动/登录时 Dock 和 Cmd+Tab 不再闪一下 Sidekick。
+- 已经撞上的急救：`scripts/fix-dock-ghost.sh`（核心就一句 `killall Dock`）。Dock 重建，App 与后台服务都不用重启。
+
 ## 26. sherpa-onnx：构建卡 GitHub、运行时找不到 dylib（2026-12-05）
 
 - 症状一：`cargo check` 停在 `Downloading sherpa-onnx libs from https://github.com/.../sherpa-onnx-v2.0.3-osx-arm64-static-lib.tar.bz2`，十分钟仍是 0 字节；`ureq` 最终报 `Operation timed out`。

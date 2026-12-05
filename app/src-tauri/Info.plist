@@ -4,5 +4,10 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Sidekick 需要使用麦克风，以便通过快捷键把你的语音转写为文字并输入到当前窗口。</string>
+  <!-- 启动即「菜单栏 App」：跟 D88/D112 一致，别让 Dock 在启动瞬间先按普通 App 记一条
+       最近使用记录（那种记录随后会变成宽 0、只剩运行圆点的幽灵条目，见 pitfalls §25）。
+       窗口显示时仍由 activation::window_shown 切回 Regular，行为不变。 -->
+  <key>LSUIElement</key>
+  <true/>
 </dict>
 </plist>
