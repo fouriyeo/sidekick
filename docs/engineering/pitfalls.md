@@ -261,3 +261,20 @@ owner: engineering
 - 症状：为了让语音转写不在系统剪贴板里留底，在 `paste_cmd_v()` 返回成功后马上 `set_text("")`。结果是偶尔粘出来是空的，或者半截。
 - 原因：`CGEvent` 只是把按键事件投递出去，目标应用**之后**才去读 `NSPasteboard`；同步清空等于和粘贴抢时序，应用读到的已经是被清掉的内容。投递成功 ≠ 粘贴完成。
 - 正确做法：延迟清，留足应用读剪贴板的时间（现用 250ms，后台线程 sleep 后再清），并且只在 `outcome = inserted` 时清；`copied`（密码框/焦点变了/辅助功能没开/粘贴失败）必须保留——那是用户唯一能拿到字的入口。
+
+## 24. 开机自动启动：dev 别注册、窗口别闪、偏好别用「文件在不在」（D160，2026-12-05）
+
+- 症状一：想给桌面端加开机启动，第一反应是「启动时检查 plist 存不存在，不存在就写一个」。默认开启的产品里这样写，用户关掉后**下次启动又被打开**，设置页开关像假的。
+- 原因：把「用户想不想」和「现在生效没有」当成了一件事。plist 只是结果，不能当意图。
+- 正确做法：意图单独存（`~/.sidekick/autostart.json` → `{enabled}`），缺文件 = 没表过态 = 走默认值；每次启动把登录项**校正到意图**。设置页展示的 `enabled` 仍然以 plist 是否存在为准（没写权限时用户看得见真实状态，开关别假装成功）。
+- 症状二：dev 模式下点了开关，`~/Library/LaunchAgents` 里写进一条指向 `target/debug/desktop` 的登录项；登录时拉起一个裸二进制——没有正确的 bundle 身份、路径随 `cargo build` 变，还会和真正的 `.app` 抢 47810/47820。
+- 正确做法：`is_bundled()` 用 `current_exe()` 是否包含 `.app/Contents/MacOS/` 判定；dev / 未打包一律不注册，命令直接返回错误，设置页开关禁用并写明「开发模式（未打包）不注册登录项」。
+- 症状三：加了登录项之后，开机登录会看到主窗口闪一下再消失（`lib.rs` 里 Accessory 策略设完才 hide，中间已经绘了一帧）。
+- 第一反应会是「窗口 `visible: false`，需要时再 show」。**这条在 macOS 上不行**：起点没有可见窗口的 App 会被当成后台启动，之后 `show()` + `set_focus()` 也换不回前台 Space——别的 App 全屏时表现为「双击图标毫无反应」，打包版实测主窗口一直 `onscreen=false`（`CGWindowListCopyWindowInfo` 可查）。顺带一个坑：`visible` 也不能写进 `tauri.conf.json` 的 `app.windows`，手机端按它建窗口，安卓会直接白屏；而 macOS 平台覆盖（`tauri.macos.conf.json`）对数组是**整段替换**（RFC 7386 merge patch），基础配置里写它在桌面端本来也不生效。
+- 正确做法：窗口照旧「可见创建」，`--hidden` 时在 **setup 最前面**（`tls`/数据库/服务都还没起）就 `hide()`，抢在第一次绘制前藏掉；正常启动仍走 `tray::show_main_window()`。验证用 `CGWindowListCopyWindowInfo` 看主窗口 `onscreen` 是 true/false，别只看进程和端口——服务起着但窗口没上屏，肉眼在别的 Space 是看不出来的。
+- 顺带记一条既有行为（两个包都一样，不是本次引入）：`open -a` 二次启动**不会**把「已隐藏」的窗口带回前台（单实例回调里的 `show_main_window` 只 show，不切 Space）；要窗口仍得走菜单栏右键「显示主窗口」（这条路径本身待目检，见 status.md 待验收）。
+- 症状四：重装 DMG 换了位置后，重启不自启。
+- 原因：plist 里的 `ProgramArguments` 是绝对路径，写死的是旧位置。
+- 正确做法：每次启动都做一次「校正」（内容变了才重写文件；内容一致不要碰 mtime，否则 launchd 会反复重载）。开（`write plist`）与关（`remove plist`，`NotFound` 当成功）都要幂等。
+- 顺带：plist 是 XML，路径里有 `&` / `<` 必须转义（用户名或目录名带这些字符时才会炸，测试里直接断言）。`LimitLoadToSessionType=Aqua` 防止 ssh/单用户模式去拉 GUI App。
+- 补一条部署相关的：**从 DMG 里直接运行**（或触发 App Translocation）时，`current_exe()` 是 `/Volumes/…` 或随机隔离路径，登录项会写进一个卸载后就消失的路径——登录时静默失败。判据是「下一次从 `/Applications` 正常启动会自愈」：每次启动都按当前真实路径重写 plist，所以只要用户是用 DMG 拖进去再打开，就不用特意处理；排障时先看 plist 里的路径是不是还在。

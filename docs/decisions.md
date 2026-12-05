@@ -894,3 +894,11 @@
 - 原因：两轮共 8 个真实用户子代理评审。生活台轮 4/4 选「今天」；共识是**备忘最有用、必须左上**，待办第二，日记/英语降级；英语 2/5 像作业；搜索是刚需；隐私模糊不够；AI 不能从界面消失。用户明确否掉 AI 中控台与绿色渐变，要求「白色/非常浅的灰/纯白，更通透」。D155 的「不新建今日页」边界被本次取代；D155 的剪贴板页内部结构、隐私模式保留。
 - 代价：习惯打开先看剪贴板的人多一步（⌘1 仍直达）；纯白画布让白卡层次更依赖 0.75px 描边；v1 日记/待办只在电脑上写。
 - 证据：`today.db`/Rust 命令与 `MemoDb::search` 单测通过；前端新增 today store、隐私不渲染正文、⌘K 防抖/键盘、导航/默认页测试；`pnpm typecheck` / `lint` / `build` 通过；`qa-desktop-ios` 增加今天页，浅/深 1180 与 960 截图无溢出/console error；交互用 CDP 实测搜索、隐私、日记保存、待办添加、记一条 toast。设计稿/评审/规格在 `artifacts/workbench/`，产品/工程文档在 `docs/prd/today/` 与 `docs/engineering/today.md`。
+
+## D160 · 开机自动启动：自写 LaunchAgent、默认开启、可在设置里关（2026-12-05）｜生效
+
+- 决策：macOS 登录项用自写 LaunchAgent（`~/Library/LaunchAgents/dev.sidekick.app.plist`，`RunAtLoad` + `LimitLoadToSessionType=Aqua` + `ProcessType=Interactive`），登录时直接拉起 `.app/Contents/MacOS/Sidekick --hidden`。**不引 `tauri-plugin-autostart`**（要加 npm 包 + capability，且拿不到「默认开启 + 自定义静默参数 + 自愈 App 路径」的精细控制）；**不用 AppleScript 登录项**（会弹「控制 System Events」授权，还要在两条路径上各维护一份）。
+- **默认开启**：打包版每次启动把登录项校正到用户偏好，偏好缺省 = 开，落 `~/.sidekick/autostart.json`；用户在设置里关掉后写 `false`，之后不再自动补回（信任偏好而不是「文件在不在」，否则关掉的下次启动又被默认值打开）。每次启动同时**自愈**：重装 DMG 换了位置后，plist 里写死的可执行文件路径会被改写；内容没变则不碰文件，避免刷 mtime 让 launchd 反复重载。
+- 静默：登录项带 `--hidden`，`lib.rs` 在 setup **最前面**就把主窗口藏掉（抢在第一次绘制前），随后不 show，直接以 Accessory（只有菜单栏图标）常驻，延续 D88「关窗 = 隐藏」。**不用** `window.visible: false` 实现静默：实测那样 macOS 会把 App 当成「启动时没有窗口的后台应用」，之后 `show()` 也换不回前台 Space——其他 App 全屏时表现为「双击图标毫无反应」；打包版实测 1180×760 主窗口停在 `onscreen=false`，改回「可见创建 + 抢绘制前隐藏」后恢复正常。
+- 边界：**dev 模式（`target/debug/desktop`）不注册**，设置页开关禁用并说明原因；只做 macOS，不碰 Linux/Windows。不做「开机自启时自动连手机/自动开麦」这类附加行为，登录后与手动启动完全同一条路径。
+- 代价：未签名版首次从 DMG 拖进 `/Applications` 时，Gatekeeper/隔离属性可能让登录拉起失败（症状是「重启后菜单栏没有图标」）；正式分发仍要等签名/公证（见 status.md §3）。

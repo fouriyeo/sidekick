@@ -16,6 +16,9 @@ mod asr_keychain;
 mod asr_pricing;
 #[cfg(desktop)]
 mod asr_usage;
+/// 开机自动启动（macOS 登录项，D160）：LaunchAgent plist + 用户偏好。
+#[cfg(desktop)]
+mod autostart;
 #[cfg(desktop)]
 mod bailian_asr;
 #[cfg(desktop)]
@@ -120,6 +123,22 @@ pub fn run() {
         .plugin(tauri_plugin_store::Builder::new().build())
         .setup(|app| {
             let handle = app.handle().clone();
+            // 开机自启（D160）：把登录项校正到用户偏好（打包版缺省开启）。
+            // dev 模式与非打包环境内部直接跳过，不会往 LaunchAgents 里写东西。
+            autostart::sync_on_launch();
+            // 登录项拉起时带 `--hidden`：只留菜单栏图标，别在登录瞬间把窗口糊到脸上。
+            let launched_hidden = std::env::args().any(|arg| arg == autostart::HIDDEN_FLAG);
+            // 隐藏必须在**最前面**：窗口是按 `tauri.conf.json` 的 `visible: true` 建好的，
+            // 这里抢在它第一次绘制前藏掉，登录时才不会闪一帧。**不能**改用
+            // `visible: false` + 稍后 show——那样 macOS 会把 App 当成「启动时没有窗口的
+            // 后台应用」，之后 show 也换不回前台 Space（其他 App 全屏时表现为点了没反应），
+            // 2026-12-05 实测踩过。
+            if launched_hidden {
+                if let Some(main) = handle.get_webview_window("main") {
+                    let _ = main.hide();
+                }
+                eprintln!("[autostart] 静默启动：主窗口保持隐藏");
+            }
             // ASR 与模型价格抓取共用 ring CryptoProvider，必须在任何 TLS 握手前安装。
             tls::ensure_crypto_provider();
 
@@ -260,14 +279,20 @@ pub fn run() {
             let panel_preview = false;
 
             // Accessory 应用启动时不会被系统自动带到前台，手动把窗口叫到前面。
-            tray::show_main_window(&handle);
+            // 登录项静默启动（D160）是唯一的例外：上面已经藏掉窗口，这里不再 show。
+            if !launched_hidden {
+                tray::show_main_window(&handle);
+            }
             #[cfg(all(desktop, debug_assertions))]
             if panel_preview {
                 // 主窗口留着但挪到屏幕外：**不能 hide**——Accessory 应用没有激活窗口时，
                 // 面板窗口 show() 了也不会被合成到屏幕上（截图就是一片空白）。
-                // 挪走之后面板背后的背景才干净（桌面壁纸/其它 App），玻璃效果看得清。
+                // show() 是给 `--hidden` 与预览同时开的情况兜底（那时窗口已被藏掉），
+                // 正常预览下是幂等的。挪走之后面板背后的背景才干净（桌面壁纸/其它 App），
+                // 玻璃效果看得清。
                 if let Some(main) = handle.get_webview_window("main") {
                     let _ = main.set_position(tauri::PhysicalPosition::new(-20000, -20000));
+                    let _ = main.show();
                 }
                 // SIDEKICK_PANEL_PREVIEW="x,y"（逻辑像素）可把面板放到任意位置，
                 // 方便把玻璃挪到深色/彩色窗口前面截图对比；只写 1 用默认右上角。
@@ -338,6 +363,8 @@ pub fn run() {
             hotkey::hotkey_save,
             hotkey::hotkey_test_arm,
             hotkey::hotkey_test_disarm,
+            autostart::autostart_status,
+            autostart::autostart_set,
             mic_router::mic_routing_status,
             mic_router::mic_routing_save,
             mic_router::mic_permission_request,

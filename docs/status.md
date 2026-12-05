@@ -22,6 +22,7 @@
 | 英语角语音朗读：qwen-audio-3.1-tts-plus（单词/例句/造句句）→ 本地 mp3 缓存 → 双端播放；桌面失败回退系统 `say` | ✅ 真机验证（首次 1–2s、缓存命中 0 请求、按字符记账） | [prd/english-corner/INDEX.md](./prd/english-corner/INDEX.md) · [engineering/english-corner.md](./engineering/english-corner.md#55-语音合成qwen-audio-31-tts-plus) | [prd/english-corner/INDEX.md](./prd/english-corner/INDEX.md) · [engineering/english-corner.md](./engineering/english-corner.md) | [prd/memo/INDEX.md](./prd/memo/INDEX.md) · [engineering/memo-pipeline.md](./engineering/memo-pipeline.md) |
 | Token 用量看板：桌面「用量」页 + 手机顶栏数字/用量页 + 菜单栏小看板 | ✅ 代码完成（对账/真机待） | [prd/usage/INDEX.md](./prd/usage/INDEX.md) · [engineering/token-usage-pricing.md](./engineering/token-usage-pricing.md) |
 | 菜单栏常驻：关窗 = 隐藏窗口，HTTP / UDP / hook 继续跑；左键弹出用量小看板（原生玻璃卡片，可钉住） | ✅ 代码完成（人工目检待） | [engineering/desktop-tray.md](./engineering/desktop-tray.md) · [engineering/desktop-usage-panel.md](./engineering/desktop-usage-panel.md) |
+| 开机自动启动：macOS LaunchAgent 登录项（默认开、设置里可关），登录时 `--hidden` 静默常驻菜单栏 | 🚧 打包版实测通过（plist 写入/指向正确、`--hidden` 不弹窗、正常启动窗口仍到前台）；**注销后真自启待你重启验收** | [engineering/desktop-tray.md](./engineering/desktop-tray.md) · [decisions.md](./decisions.md)（D160） |
 | 剪贴板历史：搜索 / 置顶 / 隐私过滤 / 暂停，最多保留 10–200 可配 | ✅ 真机已验证 | [engineering/clipboard-manager.md](./engineering/clipboard-manager.md) |
 | AI 联动（DSH hook v3）：会话状态与粗粒度工具类别推手机、一键唤起 DSH | 🚧 代码完成（真机/隐私验收待） | [prd/hook/INDEX.md](./prd/hook/INDEX.md) · [engineering/dsh-hook.md](./engineering/dsh-hook.md) |
 | 宠物：BoopFace 皮肤 201 + 12 个动作（四态 + 录音/连接/会话/问候）+ 状态机/存档 + 屏幕常亮 + 触感 | 🚧 代码完成（真机首轮通过，30 分钟 soak 与动作逐项待补） | [prd/pet/INDEX.md](./prd/pet/INDEX.md) · [engineering/pet-runtime.md](./engineering/pet-runtime.md) |
@@ -31,6 +32,7 @@
 
 - **备忘录真机**：录音 → 转写 → 配对 → 镜像同步全链路；C 手势阈值（400/600/80/32）、TalkBack、手势条遮挡、320×720 月视角。
 - **桌面真窗口目检**：交通灯位置、拖动区、滚动玻璃与紧凑标题过渡、窗口级 vibrancy、深浅主题、1180/960 两档；D159 后确认默认页是今天、四卡 7/5/6/6、⌘K/⌘⇧H、侧栏 asking 一行可点唤起 DSH、自动输入未授权只出琥珀点；剪贴板 ⌘1 仍正常。
+- **开机自动启动（D160）**：已在 `/Applications/Sidekick.app`（本次打包版）实测——plist 指向 `Contents/MacOS/desktop` 且带 `--hidden`，`--hidden` 启动无窗口、服务与 47810 正常，正常启动窗口仍到前台。**剩下必须重启一次才能验**：登录后菜单栏出现图标、不弹主窗口、Dock 无图标；设置里关掉 → plist 消失，再重启不自启且不会被默认值改回打开；顺带目检隐藏态下菜单栏右键「显示主窗口」能把窗口叫回来。
 - **菜单栏与看板**：左键弹出位置（顶部 16×8 指引尖、尖顶距菜单栏 2pt，D138）与收起（点外部 / Esc / Cmd+W）、钉住后失焦不收起（D135）、尖在贴边时是否指回图标、玻璃态尖端磨砂与卡片是否同一块材质、多屏不越界、D120 玻璃深色观感与 `SIDEKICK_UI_VIBRANCY=off` 回退。
 - **扫码配对 / WS 鉴权（D147）**：真机扫电脑二维码 → 手机 token → 杀桌面重连；错误码/过期码/未授权拒绝/撤销设备/本机回环直通。
 - **键盘多源路由与快捷键录音（D148 / D149 / D154）**：桌面端「语音 › 麦克风输入」的自动调序/禁用/固定设备/虚拟设备折叠、macOS 首次授权弹窗、蓝牙/USB 耳机热插拔实时切换、手机切后台（未开待命）按快捷键 0ms 切本地麦、HUD 来源名与波形、打包后 `.app/Contents/Info.plist` 权限声明、与真机端到端全失败矩阵回归。设置页「测试键位」10 秒内出「电脑已收到按键」且不触发录音。
@@ -63,7 +65,7 @@
 | 剪贴板限制 | 仅桌面运行时记录、无全局快捷键、仅文本；图片/文件/富文本不支持 |
 | 宠物动作未接满 18 个 | angry/refuse/random 等没有触发源，等真实事件再接（D137 §3.4） |
 | 端口候选回退 | 47810–47814、8848 全被占用时服务启动失败（`server_info` 报错） |
-| 桌面端仍开发模式 | 未开机自启；正式签名/公证待做（分发已改 GitHub Releases，D125） |
+| 桌面端仍开发模式 | Dev 签名；正式签名/公证待做（分发已改 GitHub Releases，D125）。开机自启已做（D160），但未签名包在别人的 Mac 上可能被 Gatekeeper 拦 |
 | 包名遗留 / withGlobalTauri | npm/Cargo 包名仍是 `desktop`；`tauri.conf.json` 的 `withGlobalTauri` 仍为 `true`，收紧时需回归 IPC/事件/QR |
 | `gen/` 不入库 | 克隆后先 `pnpm tauri android init`，补丁脚本要重跑 |
 

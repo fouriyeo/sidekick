@@ -234,3 +234,10 @@
 - 背景：用户要求给项目加「工作台」并作为首页，先调研市面工作台，再起真实用户子代理评审，最后出 HTML 示意图。第一版 AI 中控台被否；第二版生活台四卡，两轮共 8 个用户评审。结论：备忘左上、待办第二、日记/英语降级、搜索刚需、隐私不够、AI 回侧栏；名字 4/4 选「今天」。用户同时否掉绿色渐变，要求白色/浅灰/纯白。
 - 落地：默认页/兜底页改 today；侧栏「今天」+「工具」5 项 + 设置（⌘1–⌘6 不重排）；今天页四卡（备忘 7 / 待办 5 / 日记 6 / 英语 6）；新增 `today.db`（日记 + 待办 + 跨日迁移）与 `today_search`（日记/待办/生词 + 备忘标题/摘要/全文/分段）；⌘K 搜索面板；⌘⇧H 隐私（正文不渲染 DOM）；侧栏 AI 行（只 asking，标题 + 等待时长，隐私遮标题）；记一条复用 `MicRouter::on_trigger`；全局去 ambient、纯白画布、0.75px 描边、低饱和图标；用量页画布也中性化。
 - 证据：`pnpm typecheck` / `lint` / `build` 通过；`pnpm test` 1007 tests 全绿（新增 today store / 隐私 / 日记卡 / 搜索面板 + 导航/默认页更新）；`qa-desktop-ios` 72 张截图（含今天页、1180/960、浅深）无溢出/console error；CDP 实测 ⌘K 搜「牙医」、隐私后 DOM 无日记/备忘/单词、日记保存、待办新增到 2/5、记一条 toast。设计/评审/规格在 `artifacts/workbench/`；文档 `docs/prd/today/`、`docs/engineering/today.md`、D159。
+
+## 2026-12-05 · 桌面端开机自动启动（D160）
+
+- 背景：用户问「电脑端能不能加开机启动，现在有吗」——查完确认从来没有（无 autostart 依赖、无 LaunchAgent、设置页无入口，status.md 也写着「未开机自启」）。选择「默认开启、设置里可关」。
+- 落地：新增 `app/src-tauri/src/autostart.rs`——LaunchAgent plist（`~/Library/LaunchAgents/dev.sidekick.app.plist`，`RunAtLoad` + `Aqua` + `Interactive`）、偏好 `~/.sidekick/autostart.json`（缺省开）、`autostart_status` / `autostart_set` 两个命令；`lib.rs` 启动时校正登录项 + 认 `--hidden`（setup 最前面就藏窗口，抢在首帧前，不弹主窗口；**没有**改用 `window.visible:false`，实测那样会丢前台 Space）；设置页新增「启动 › 开机自动启动」开关（dev/非 macOS 禁用并说明原因）；`tauri-mock` 补假状态给浏览器 QA 走查。
+- 边界：dev 模式不注册（裸二进制），只做 macOS；不引 `tauri-plugin-autostart`（要 npm 包 + capability，且控不住「默认开 + 静默参数 + 路径自愈」）。
+- 证据：`cargo test --lib` 307 passed（新增 5 项：plist 内容/XML 转义/写删幂等/偏好往返/dev 不自称打包版）；`pnpm test` 124 files / 1012 tests 全绿（新增 AutostartRow 5 条）；`typecheck` / `lint` / `build` 通过；release 打包后装到 `/Applications/Sidekick.app` 实测：登录项写入并指向 `Contents/MacOS/desktop --hidden`，`--hidden` 启动无窗口但服务/47810 正常，正常启动窗口照旧到前台（`CGWindowListCopyWindowInfo` 校验 `onscreen`）。「登录真自启」必须重启一次才能验，留给你。

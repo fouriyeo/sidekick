@@ -1,14 +1,15 @@
 ---
 doc: engineering/desktop-tray
-title: 电脑端菜单栏常驻（后台运行 + 状态栏图标）
+title: 电脑端菜单栏常驻（后台运行 + 状态栏图标 + 开机自启）
 status: active
-updated: 2026-11-07
+updated: 2026-12-05
 load: on-demand
 owner: engineering
 related:
   - ./desktop-ios-ui.md
   - ../decisions.md
   - ../../app/src-tauri/src/tray.rs
+  - ../../app/src-tauri/src/autostart.rs
   - ../../app/src-tauri/src/lib.rs
 ---
 
@@ -25,6 +26,7 @@ related:
 | 点窗口关闭按钮 | 隐藏窗口（`prevent_close` + `hide`），进程、服务、hook 桥、托盘都不退出 |
 | 左键点菜单栏图标 | 弹出/收起 Token 用量小看板（D108，见 [desktop-usage-panel.md](./desktop-usage-panel.md)）；看板点外部 / Esc 收起 |
 | 右键点菜单栏图标 | 弹出菜单：`显示主窗口` / 分隔线 / `退出 Sidekick`；主窗口也从看板底部「打开用量页」进入 |
+| 登录时（开机自动启动已开，D160） | launchd 按 LaunchAgent 拉起 `.app/Contents/MacOS/Sidekick --hidden`：只出现菜单栏图标，**不弹主窗口**、Dock 无图标、不出现在 Cmd+Tab |
 | 再次启动 App（Finder/Spotlight/命令行） | 单实例插件把已有主窗口叫回前台，新进程退出（D60 不变） |
 | 菜单「退出 Sidekick」 | `app.exit(0)`，进程结束、托盘图标消失 |
 | Dock / Cmd+Tab | **随窗口状态切换（D112）**：主窗口显示时 `Regular`（Dock 图标 + 菜单栏 + Cmd+Tab，⌘Q 可用）；关窗隐藏后 `Accessory`（Dock / Cmd+Tab 不出现、无 App 菜单） |
@@ -40,6 +42,7 @@ related:
 | `app/src-tauri/src/tray.rs` | 托盘图标/菜单/点击事件；`TRAY_READY` 全局开关；`show_main_window()`；左键转 `usage_panel::toggle` |
 | `app/src-tauri/src/usage_panel.rs` | 用量小看板窗口：预创建/定位/显示收起、`hide_usage_panel` / `open_usage_page` 命令（D108） |
 | `app/src-tauri/src/activation.rs` | 激活策略：主窗口显示切 `Regular`、隐藏切 `Accessory`（D112，`window_shown` / `window_hidden`） |
+| `app/src-tauri/src/autostart.rs` | 开机自动启动（D160）：LaunchAgent plist 写入/删除、偏好 `~/.sidekick/autostart.json`、`autostart_status` / `autostart_set`；dev 与非打包环境不注册 |
 | `app/src-tauri/src/menu.rs` | macOS 中文菜单：重建 Sidekick / 文件 / 编辑 / 显示 / 窗口（D113，应用名用英文见 D114） |
 | `app/src-tauri/src/lib.rs` | setup 里设 Accessory、建托盘、预创建看板、首次把窗口叫到前台；`on_window_event` 拦 `CloseRequested`（main 与 `usage-panel`）与 `Focused(false)`（面板收起）；单实例回调复用 `show_main_window` |
 | `app/src-tauri/Cargo.toml` | **桌面目标**才开 `tauri` 的 `tray-icon` + `image-png` feature（Android 不带 tray 依赖） |
@@ -85,3 +88,25 @@ related:
 5. 右键 → 菜单三项正确；点「退出 Sidekick」→ 进程退出、图标消失、`lsof` 端口释放。
 6. 窗口隐藏时再次 `open -a Sidekick`（或 `pnpm tauri dev` 二次启动）→ 旧进程把窗口叫回前台，不出现第二个实例。
 7. 菜单栏图标在「浅色菜单栏 / 深色菜单栏 / 窗口失焦」三种状态下都清晰（模板图自动反色）。
+8. 设置 › 启动 › 开机自动启动（D160）：开关当前应显示「已开启」（打包版默认开）；关掉后 `~/Library/LaunchAgents/dev.sidekick.app.plist` 消失，再点开回来。
+
+## 6. 开机自动启动（D160）
+
+**要解决的是什么**：菜单栏常驻只解决「关窗不退出」，用户还得每次登录手动点一次 App；手机那头表现为「电脑刚开机那阵子连不上」。
+
+| 项 | 取值 |
+| --- | --- |
+| 机制 | LaunchAgent plist：`~/Library/LaunchAgents/dev.sidekick.app.plist`（Label = bundle id） |
+| 登录时执行 | `<App>.app/Contents/MacOS/Sidekick --hidden`（`RunAtLoad`） |
+| 会话限制 | `LimitLoadToSessionType=Aqua`（ssh / 单用户模式不拉 GUI App）+ `ProcessType=Interactive`（别被 launchd 节流） |
+| 默认 | **开**。打包版首次启动就写入；偏好存 `~/.sidekick/autostart.json`（0600），关掉后写 `false` 不再补回 |
+| 自愈 | 每次启动校正一次：App 换位置（重装 DMG）后重写 plist；内容一致则不碰文件，避免刷 mtime 让 launchd 反复重载 |
+| 关闭 | 删 plist（`NotFound` 视为成功），意图落 `false` |
+| 不做 | `tauri-plugin-autostart`（要 npm 包 + capability，且控不住默认开/静默参数/路径自愈）；AppleScript 登录项（弹自动化授权）；Linux/Windows |
+| dev 模式 | **不注册**：`is_bundled()` 看 `current_exe()` 有没有 `.app/Contents/MacOS/` 段；设置页开关禁用并写明原因 |
+| 命令 | `autostart_status` → `{ supported, bundled, enabled, path }`；`autostart_set(enabled)` 返回落盘后的真实状态（写不进去会 reject，开关跟着回弹） |
+| UI | 设置首页「启动」组一行开关（`desktop/features/settings/components/autostart-row.tsx`） |
+
+静默启动的实现：窗口照旧「可见创建」（`tauri.conf.json` 不动，手机端也读它），带 `--hidden` 时在 **setup 最前面**（任何初始化之前）就 `hide()`，抢在第一次绘制前藏掉；不带时照常 `tray::show_main_window()`。**别改用 `window.visible: false`**——实测那样 App 会被 macOS 当成「启动时没有窗口的后台应用」，随后 `show()` 也换不回前台 Space（别的 App 全屏时点图标毫无反应），只有「可见创建 + 抢画前隐藏」两头都对。D135 的面板玻璃 QA 预览仍要求「有一个可见窗口」，预览路径保持先 `show()` 再挪到屏幕外。
+
+待验收（必须重启一次，无头环境验不了）：plist 内容与路径、注销/重启后菜单栏出现且主窗口不弹、关掉后不复活、App 换目录后自愈。未签名包在别人的 Mac 上可能被 Gatekeeper 拦（见 D160 代价）。

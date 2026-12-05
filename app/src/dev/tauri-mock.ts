@@ -926,6 +926,15 @@ export function installTauriMock(): void {
       rightCommand: "右 Command",
     })[key] ?? key;
 
+  // 开机启动（D160）：浏览器里没有 LaunchAgents，用内存状态假装打包版已开启。
+  const autostart = { enabled: true };
+  const mockAutostartState = () => ({
+    supported: true,
+    bundled: true,
+    enabled: autostart.enabled,
+    path: "~/Library/LaunchAgents/dev.sidekick.app.plist",
+  });
+
   // ── 今天（浏览器 mock）───────────────────────────────────────────────
   const todayDiary = new Map<string, string>([
     [dayLabel(0), "下午去看了海，风很大。回来把今天首页的想法写清楚了。"],
@@ -995,6 +1004,13 @@ export function installTauriMock(): void {
         return null;
       }
       if (command === "hotkey_test_disarm") return null;
+      // 浏览器里没有 LaunchAgents：给一份「打包版已开启」的假状态，方便走查开关；
+      // 关掉只是改内存，刷新页面回到开启（默认值）。
+      if (command === "autostart_status") return mockAutostartState();
+      if (command === "autostart_set") {
+        autostart.enabled = Boolean(args?.enabled);
+        return mockAutostartState();
+      }
       if (command === "send_remote_mic_ack" || command === "send_remote_mic_status") return null;
       // 浏览器没有窗口常亮能力：静默成功，方便验证宠物页逻辑。
       if (command === "set_keep_screen_on") return null;

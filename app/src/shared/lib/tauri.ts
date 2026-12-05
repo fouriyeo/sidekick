@@ -241,6 +241,8 @@ const COMMANDS = {
   hotkeySave: "hotkey_save",
   hotkeyTestArm: "hotkey_test_arm",
   hotkeyTestDisarm: "hotkey_test_disarm",
+  autostartStatus: "autostart_status",
+  autostartSet: "autostart_set",
   micRoutingStatus: "mic_routing_status",
   micRoutingSave: "mic_routing_save",
   micPermissionRequest: "mic_permission_request",
@@ -1062,6 +1064,28 @@ export function hotkeyTestArm(): Promise<void> {
 
 export function hotkeyTestDisarm(): Promise<void> {
   return invoke<void>(COMMANDS.hotkeyTestDisarm);
+}
+
+// ── 开机自动启动（D160）───────────────────────────────────────────────
+
+export type AutostartState = {
+  /** 平台能力：目前只有 macOS 桌面端能注册登录项。 */
+  supported: boolean;
+  /** 是否跑在打包后的 `.app` 里；dev 的裸二进制不注册登录项。 */
+  bundled: boolean;
+  /** 登录项当前是否真的存在（以 LaunchAgents 里的 plist 为准，不看偏好）。 */
+  enabled: boolean;
+  /** 登录项文件路径，设置页用它说明「写到哪」。 */
+  path: string;
+};
+
+export function autostartStatus(): Promise<AutostartState> {
+  return invoke<AutostartState>(COMMANDS.autostartStatus);
+}
+
+/** 打开/关闭开机启动；返回落盘后的真实状态（写失败会 reject，开关要跟着回滚）。 */
+export function autostartSet(enabled: boolean): Promise<AutostartState> {
+  return invoke<AutostartState>(COMMANDS.autostartSet, { enabled });
 }
 
 /** 测试键位收到按键；这是真全局监听，不是前端 keydown。 */

@@ -6,6 +6,18 @@ const api = vi.hoisted(() => ({
   requestAccessibility: vi.fn(),
   openAccessibilitySettings: vi.fn(),
   revealAccessibilityApp: vi.fn(),
+  autostartStatus: vi.fn(async () => ({
+    supported: true,
+    bundled: true,
+    enabled: true,
+    path: "~/Library/LaunchAgents/dev.sidekick.app.plist",
+  })),
+  autostartSet: vi.fn(async (enabled: boolean) => ({
+    supported: true,
+    bundled: true,
+    enabled,
+    path: "~/Library/LaunchAgents/dev.sidekick.app.plist",
+  })),
   normalizeError: (error: unknown): string =>
     error instanceof Error ? error.message : String(error),
 }));

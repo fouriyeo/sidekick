@@ -5,6 +5,7 @@ import { ConnectionSection } from "@/desktop/features/connect/components/connect
 import { HookSection } from "@/desktop/features/hook/components/hook-section";
 import { describeHookStatus, useHookStore } from "@/desktop/features/hook/hook-store";
 import { AccessibilityCard } from "@/desktop/features/settings/components/accessibility-card";
+import { AutostartRow } from "@/desktop/features/settings/components/autostart-row";
 import {
   DESKTOP_NAV,
   SETTINGS_SECTION_TITLE,
@@ -34,7 +35,7 @@ type SettingsPageProps = {
 /**
  * 设置：一张 iOS 分组列表，点进二级页再返回。
  *
- * 首页只放「会改的东西」：外观、自动输入、手机连接、AI 联动、关于；
+ * 首页只放「会改的东西」：外观、自动输入、手机连接、AI 联动、开机启动、关于；
  * 每一项右侧只有一个短值，不放解释性长句。二级页共用同一个返回壳。
  * 语音是独立一级页（D104）；剪贴板也是独立一级页，历史与设置都在那一页（D119），
  * 设置里不再有剪贴板行与二级页。
@@ -120,6 +121,10 @@ function SettingsRoot({
             chevron
             onClick={() => onSectionChange("hook")}
           />
+        </ListGroup>
+
+        <ListGroup title="启动">
+          <AutostartRow />
         </ListGroup>
 
         <ListGroup title="关于">
