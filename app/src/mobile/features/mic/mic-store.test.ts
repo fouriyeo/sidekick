@@ -58,6 +58,36 @@ describe("mic store", () => {
     expect(useMicStore.getState().result).toBeNull();
   });
 
+  it("records whether the inserted text was polished", () => {
+    useMicStore.getState().begin(SESSION);
+    useMicStore.getState().markProcessing();
+    useMicStore.getState().handleResult(
+      result({
+        outcome: "inserted",
+        reason: null,
+        text: "整理后的文本",
+        polish: { applied: true, reason: null, ms: 620 },
+      }),
+    );
+
+    expect(useMicStore.getState().result).toMatchObject({
+      polished: true,
+      polishPresent: true,
+      text: "整理后的文本",
+    });
+  });
+
+  it("treats old results without polish as unpolished", () => {
+    useMicStore.getState().begin(SESSION);
+    useMicStore.getState().markProcessing();
+    useMicStore.getState().handleResult(result({ outcome: "inserted", reason: null }));
+
+    expect(useMicStore.getState().result).toMatchObject({
+      polished: false,
+      polishPresent: false,
+    });
+  });
+
   it("reports a cloud failure and ignores stale sessions", () => {
     useMicStore.getState().begin(SESSION);
     useMicStore

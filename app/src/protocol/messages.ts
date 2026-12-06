@@ -320,6 +320,13 @@ export type MicStopMessage = {
 
 export type MicResultOutcome = "inserted" | "copied" | "failed";
 
+/** 语音整理结果；旧桌面不带这个字段。 */
+export type MicPolishResult = {
+  applied: boolean;
+  reason?: string | null;
+  ms?: number;
+};
+
 /**
  * 流式中间结果：text 是「已定稿句 + 当前句」的完整可见文本，客户端整体替换。
  * rev 从 1 递增，同一 session 只接受更大的值；只用于回显，不用于落字。
@@ -347,6 +354,7 @@ export type MicResultMessage = {
   truncated?: boolean;
   latencyMs?: number;
   usage?: MicUsage | null;
+  polish?: MicPolishResult | null;
   ts: number;
 };
 

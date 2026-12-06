@@ -22,6 +22,10 @@ export type MicResultView = {
   text: string | null;
   truncated: boolean;
   message: string;
+  /** 桌面是否返回了整理结果；旧桌面不带字段时为 false。 */
+  polishPresent?: boolean;
+  /** 实际插入的是否为整理后的文本。 */
+  polished?: boolean;
   at: number;
 };
 
@@ -227,6 +231,7 @@ export const useMicStore = create<MicState>((set, get) => ({
         ? `${withTruncated}${MIC_COPY.checkSettings}`
         : withTruncated;
 
+    const polish = message.polish ?? null;
     set({
       phase: failed ? "error" : "delivered",
       result: {
@@ -235,6 +240,8 @@ export const useMicStore = create<MicState>((set, get) => ({
         text: message.text ?? null,
         truncated: Boolean(message.truncated),
         message: shown,
+        polishPresent: Boolean(polish),
+        polished: Boolean(polish?.applied),
         at: Date.now(),
       },
       error: failed ? shown : null,

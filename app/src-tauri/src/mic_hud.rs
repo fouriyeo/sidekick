@@ -49,19 +49,35 @@ pub fn show(app: &AppHandle, payload: Value) {
     let reason = payload.get("reason").and_then(Value::as_str);
     let source = payload.get("source").and_then(Value::as_str);
     let feedback = feedback(state, reason);
+    let polished = payload
+        .get("polished")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     mic_panel::show_status(
         app,
         feedback.tone.as_str(),
         &display_text_with_source(state, &feedback, source),
-        success_chip(state),
+        success_chip(state, polished),
     );
 }
 
 /// 落字成功后胶囊右端的短标签；有转写文字时才显示（见 `mic_panel` 的 HTML）。
-fn success_chip(state: &str) -> &'static str {
+fn success_chip(state: &str, polished: bool) -> &'static str {
     match state {
-        "delivered" => "已输入",
-        "copied" => "已复制",
+        "delivered" => {
+            if polished {
+                "已整理"
+            } else {
+                "已输入"
+            }
+        }
+        "copied" => {
+            if polished {
+                "已整理"
+            } else {
+                "已复制"
+            }
+        }
         _ => "",
     }
 }
@@ -240,6 +256,11 @@ pub fn feedback(state: &str, reason: Option<&str>) -> Feedback {
             title: "识别中…",
             detail: "马上进窗口",
         },
+        "polishing" => Feedback {
+            tone: Tone::Wait,
+            title: "正在整理…",
+            detail: "超时或失败会直接插入原文",
+        },
         "delivered" => Feedback {
             tone: Tone::Success,
             title: "已输入到当前窗口",
@@ -414,6 +435,22 @@ mod tests {
                 tentative: "你好".to_string(),
             })
         );
+    }
+
+    #[test]
+    fn polishing_has_its_own_hud_state() {
+        let feedback = feedback("polishing", None);
+        assert_eq!(feedback.tone, Tone::Wait);
+        assert_eq!(feedback.title, "正在整理…");
+    }
+
+    #[test]
+    fn success_chip_marks_polished_text() {
+        assert_eq!(success_chip("delivered", false), "已输入");
+        assert_eq!(success_chip("delivered", true), "已整理");
+        assert_eq!(success_chip("copied", false), "已复制");
+        assert_eq!(success_chip("copied", true), "已整理");
+        assert_eq!(success_chip("failed", true), "");
     }
 
     #[test]

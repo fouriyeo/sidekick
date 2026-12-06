@@ -88,6 +88,76 @@ export function installTauriMock(): void {
   let cloudKeyMasked: string | null = null;
   let cloudKeySet = false;
 
+  // 语音整理（浏览器 mock）：只用于语音页预览。
+  let polishSettings: {
+    version: number;
+    enabled: boolean;
+    mode: "clean" | "smooth" | "draft" | "bullets" | "custom";
+    model: string;
+    customPrompt: string;
+    extraPrompt: string;
+    consent: { granted: boolean; at: number };
+  } = {
+    version: 1,
+    enabled: false,
+    mode: "smooth",
+    model: "qwen3.8-flash",
+    customPrompt: "",
+    extraPrompt: "",
+    consent: { granted: false, at: 0 },
+  };
+
+  function polishSnapshot() {
+    return {
+      settings: polishSettings,
+      asrReady: cloudConsent && cloudKeySet,
+      hotwords: cloudConfig.vocabulary.slice(0, 30),
+      hotwordTotal: cloudConfig.vocabulary.length,
+      models: [
+        {
+          id: "qwen3.8-flash",
+          label: "Qwen3.8 Flash",
+          tier: "推荐",
+          inputCnyPerM: 0.8,
+          outputCnyPerM: 2.7,
+          note: "快且稳",
+        },
+        {
+          id: "qwen3.7-flash",
+          label: "Qwen3.7 Flash",
+          tier: "省钱",
+          inputCnyPerM: 0.2,
+          outputCnyPerM: 0.8,
+          note: "32K 内最便宜",
+        },
+        {
+          id: "qwen3.7-plus",
+          label: "Qwen3.7 Plus",
+          tier: "更强",
+          inputCnyPerM: 2,
+          outputCnyPerM: 8,
+          note: "改写更稳",
+        },
+        {
+          id: "deepseek-v4.1-flash",
+          label: "DeepSeek V4.1 Flash",
+          tier: "第三方",
+          inputCnyPerM: 2,
+          outputCnyPerM: 8,
+          note: "忙时价",
+        },
+        {
+          id: "qwen4-max",
+          label: "Qwen4 Max",
+          tier: "最强",
+          inputCnyPerM: 10,
+          outputCnyPerM: 30,
+          note: "更慢更贵",
+        },
+      ],
+    };
+  }
+
   function cloudSnapshot() {
     return {
       configured: cloudConsent && cloudKeySet,
@@ -1215,6 +1285,81 @@ export function installTauriMock(): void {
         const keywords = (args?.keywords ?? []) as string[];
         cloudConfig.vocabulary = keywords.map((keyword) => String(keyword));
         return cloudSnapshot();
+      }
+      if (command === "polish_config") return polishSnapshot();
+      if (command === "polish_preview") {
+        const input = (args?.input ?? {}) as Record<string, unknown>;
+        const mode = String(input.mode ?? "smooth");
+        const extra = String(input.extraPrompt ?? "").trim();
+        const words = cloudConfig.vocabulary.slice(0, 30);
+        const glossary = words.length ? `\n<glossary>\n${words.join("\n")}\n</glossary>` : "";
+        const extraBlock = extra ? `\n<extra_requirements>\n${extra}\n</extra_requirements>` : "";
+        return {
+          system: `你是语音输入的后置整理助手（${mode}）。${glossary}${extraBlock}`,
+          user: "<transcript>\n【本次说话的 ASR 原文】\n</transcript>",
+          hotwords: words,
+          hotwordTotal: cloudConfig.vocabulary.length,
+        };
+      }
+      if (command === "polish_test") {
+        if (!cloudConsent || !cloudKeySet) {
+          return {
+            ok: false,
+            applied: false,
+            output: "",
+            reason: "还没有保存百炼 API Key，先去「连接与模型」填一次",
+            ms: 0,
+            inputTokens: 0,
+            outputTokens: 0,
+            costCnyMicros: null,
+          };
+        }
+        const input = (args?.input ?? {}) as Record<string, unknown>;
+        const text = String(input.text ?? "");
+        return {
+          ok: true,
+          applied: true,
+          output: text
+            ? "帮我把这段代码改成异步：fetch 失败的时候给 toast 提示。"
+            : "帮我把这段代码改成异步：fetch 失败的时候给 toast 提示。",
+          reason: null,
+          ms: 620,
+          inputTokens: 180,
+          outputTokens: 30,
+          costCnyMicros: 225,
+        };
+      }
+      if (command === "polish_usage_stats" || command === "polish_usage_clear") {
+        const empty = {
+          sessions: 0,
+          inputTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          costCnyMicros: 0,
+          unpricedSessions: 0,
+        };
+        return {
+          today: empty,
+          last7Days: empty,
+          last30Days: empty,
+          last365Days: empty,
+          priceNote: "按百炼华北2（北京）原价估算；实际以百炼账单为准。",
+        };
+      }
+      if (command === "polish_save") {
+        const input = (args?.input ?? {}) as Record<string, unknown>;
+        polishSettings = {
+          version: 1,
+          enabled: Boolean(input.enabled),
+          mode:
+            (input.mode as "clean" | "smooth" | "draft" | "bullets" | "custom" | undefined) ??
+            "smooth",
+          model: String(input.model ?? "qwen3.8-flash"),
+          customPrompt: String(input.customPrompt ?? ""),
+          extraPrompt: String(input.extraPrompt ?? ""),
+          consent: input.consent ? { granted: true, at: Date.now() } : { granted: false, at: 0 },
+        };
+        return polishSnapshot();
       }
       if (command === "asr_usage_stats") return usageSnapshot();
       if (command === "asr_usage_clear") {

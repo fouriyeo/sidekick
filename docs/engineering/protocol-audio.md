@@ -97,6 +97,7 @@ owner: engineering
   "truncated": false,
   "latencyMs": 1820,
   "usage": { "inputTokens": 85, "outputTokens": 4, "totalTokens": 89, "audioDurationMs": 2000 },
+  "polish": { "applied": true, "reason": null, "ms": 640 },
   "ts": 1730000000000
 }
 ```
@@ -105,6 +106,7 @@ owner: engineering
 - `reason`：`accessibility_off` / `target_mismatch` / `secure_input` / `paste_failed` / `empty_transcript` / `asr_failed` / `asr_timeout` / `insert_failed` / `session_busy` / `session_mismatch` / `cloud_*`。
 - `text` 只给手机最近一次结果卡片用；不写日志、不落库。`truncated` 表示原文超过 2000 字、只输入了前 2000 字。
 - `usage`：百炼返回的 token/时长；失败但百炼返回 usage 时也可能有。不带 `engine`/`model`/`fallback`。
+- `polish`：可选；旧服务端不带。`applied` 表示实际插入的是整理文本，`false` 表示插入原文；`reason` 只给桌面日志/HUD（`disabled` / `no_consent` / `no_key` / `too_short` / `terminal` / `secure_input` / `timeout` / `network` / `model` / `empty` / `guardrail` / `custom_invalid`）；`ms` 为整理耗时。字段不含原文、提示词或模式。
 
 ### 3.5 mic.partial（桌面 → 手机/桌面 UI）
 

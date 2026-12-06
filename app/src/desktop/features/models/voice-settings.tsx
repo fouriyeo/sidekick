@@ -1,4 +1,4 @@
-import { BarChart3, Cloud, Keyboard, Mic, Smartphone } from "lucide-react";
+import { BarChart3, Cloud, Keyboard, Mic, Smartphone, Sparkles } from "lucide-react";
 import { useEffect } from "react";
 import { MemoPairPanel } from "@/desktop/features/memo/memo-pair-panel";
 import { CloudAsrForm } from "@/desktop/features/models/cloud-asr-form";
@@ -8,6 +8,9 @@ import { FlowHero } from "@/desktop/features/models/flow-hero";
 import { KeywordsPanel } from "@/desktop/features/models/keywords-panel";
 import { MicRoutingPanel } from "@/desktop/features/models/mic-routing-panel";
 import { useMicRoutingStore } from "@/desktop/features/models/mic-routing-store";
+import { PolishPanel } from "@/desktop/features/models/polish-panel";
+import { usePolishStore } from "@/desktop/features/models/polish-store";
+import { PolishUsagePanel } from "@/desktop/features/models/polish-usage-panel";
 import { UsageStatsPanel } from "@/desktop/features/models/usage-stats";
 import { useUsageStore } from "@/desktop/features/models/usage-store";
 import { HotkeyCard } from "@/desktop/features/settings/hotkey-card";
@@ -24,30 +27,47 @@ export function VoiceSettings() {
   const loadUsage = useUsageStore((state) => state.load);
   const loadRouting = useMicRoutingStore((state) => state.load);
   const applyRoutingEvent = useMicRoutingStore((state) => state.applyEvent);
+  const loadPolish = usePolishStore((state) => state.load);
+  const polishDraft = usePolishStore((state) => state.draft);
   const configured = useCloudAsrStore((state) => state.status?.configured ?? false);
   const routingMeta = useMicRoutingStore((state) => state.status?.activeSummary.label);
+  const polishMeta = polishDraft?.enabled
+    ? { clean: "只纠错", smooth: "通顺", draft: "成稿", bullets: "分条", custom: "自定义" }[
+        polishDraft.mode
+      ]
+    : "未开启";
 
   useEffect(() => {
     void loadCloud();
     void loadUsage();
     void loadRouting();
+    void loadPolish();
     return subscribeMicRoutingChanged(applyRoutingEvent);
-  }, [applyRoutingEvent, loadCloud, loadRouting, loadUsage]);
+  }, [applyRoutingEvent, loadCloud, loadPolish, loadRouting, loadUsage]);
 
   useEffect(() => {
     const onFocus = () => {
       void loadCloud();
       void loadUsage();
       void loadRouting();
+      void loadPolish();
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [loadCloud, loadRouting, loadUsage]);
+  }, [loadCloud, loadPolish, loadRouting, loadUsage]);
 
   return (
     <>
       <FlowHero />
       <KeywordsPanel />
+      <CollapsedSection
+        title="语音整理"
+        meta={polishMeta}
+        icon={<Sparkles aria-hidden="true" className="size-[14px]" />}
+        iconTone="orange"
+      >
+        <PolishPanel />
+      </CollapsedSection>
       <CollapsedSection
         title="麦克风输入"
         meta={routingMeta}
@@ -83,7 +103,10 @@ export function VoiceSettings() {
         icon={<BarChart3 aria-hidden="true" className="size-[14px]" />}
         iconTone="green"
       >
-        <UsageStatsPanel />
+        <div className="flex flex-col gap-6">
+          <UsageStatsPanel />
+          <PolishUsagePanel />
+        </div>
       </CollapsedSection>
     </>
   );

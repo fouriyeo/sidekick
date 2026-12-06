@@ -20,6 +20,7 @@ use crate::clipboard_manager::ClipboardManager;
 use crate::desktop_keys::KeyRegistry;
 use crate::desktop_mic::{self, FrontApp};
 use crate::mic_protocol::{self, MicStartMessage, MicStopReason};
+use crate::polish;
 
 const MAX_SESSION_BYTES: usize = 2_200_000;
 const MAX_SESSION_SECONDS: u64 = 65;
@@ -35,7 +36,14 @@ pub enum SessionOwner {
 pub trait SessionObserver: Send + Sync {
     fn on_listening(&self, owner: SessionOwner, source_label: Option<&str>);
     fn on_processing(&self, owner: SessionOwner);
-    fn on_result(&self, owner: SessionOwner, outcome: &str, reason: Option<&str>);
+    fn on_polishing(&self, owner: SessionOwner);
+    fn on_result(
+        &self,
+        owner: SessionOwner,
+        outcome: &str,
+        reason: Option<&str>,
+        polished: bool,
+    );
     fn on_cancelled(&self, owner: SessionOwner, reason: Option<&str>);
 }
 
@@ -50,6 +58,7 @@ struct ActiveMic {
     front_app: Option<FrontApp>,
     pricing: Pricing,
     cloud: CloudHandle,
+    api_key: String,
 }
 
 pub struct MicSessionHub {
@@ -119,6 +128,7 @@ impl MicSessionHub {
             }
         };
         let model = config.model.clone();
+        let api_key = config.api_key.clone();
         let pricing = asr_pricing::for_endpoint(&config.endpoint);
         let cloud = bailian_asr::spawn(config, message.session.clone(), self.tx.clone());
         let front_app = desktop_mic::front_app();
@@ -154,6 +164,7 @@ impl MicSessionHub {
                 front_app,
                 pricing,
                 cloud,
+                api_key,
             });
             old_session
         };
@@ -358,6 +369,7 @@ impl MicSessionHub {
 
         let session = uuid::Uuid::new_v4().to_string();
         let model = config.model.clone();
+        let api_key = config.api_key.clone();
         let pricing = asr_pricing::for_endpoint(&config.endpoint);
         let cloud = bailian_asr::spawn(config, session.clone(), self.tx.clone());
         let front_app = desktop_mic::front_app();
@@ -380,6 +392,7 @@ impl MicSessionHub {
                 front_app,
                 pricing,
                 cloud,
+                api_key,
             });
         }
 
@@ -556,6 +569,9 @@ struct SessionOutcome {
     text: Option<String>,
     truncated: bool,
     usage: Option<bailian_asr::CloudUsage>,
+    polished: bool,
+    polish_reason: Option<&'static str>,
+    polish_ms: u64,
 }
 
 impl SessionOutcome {
@@ -566,6 +582,9 @@ impl SessionOutcome {
             text: None,
             truncated: false,
             usage,
+            polished: false,
+            polish_reason: None,
+            polish_ms: 0,
         }
     }
 }
@@ -574,7 +593,8 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
     let owner = active.owner;
     let session = active.session.clone();
     let started = Instant::now();
-    let expected = active.front_app;
+    let expected = active.front_app.clone();
+    let api_key = active.api_key.clone();
     let pricing = active.pricing;
 
     active.cloud.stop();
@@ -587,9 +607,32 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
             if transcript.text.trim().is_empty() {
                 SessionOutcome::failed("empty_transcript", transcript.usage)
             } else {
+                let settings = polish::load();
+                let original = transcript.text.clone();
+                let (text, polished, polish_reason, polish_ms) = if let Some(reason) =
+                    polish::skip_reason(&settings, &original, expected.as_ref())
+                {
+                    (original, false, Some(reason), 0)
+                } else {
+                    hub.notify_observer(|observer| observer.on_polishing(owner));
+                    let terms = crate::asr_config::load().bailian.vocabulary;
+                    let result = polish::run(&settings, &api_key, &original, &terms).await;
+                    if let Some(usage) = result.usage.as_ref() {
+                        println!(
+                            "[mic] polish tokens in={} out={}",
+                            usage.input_tokens, usage.output_tokens
+                        );
+                    }
+                    let text = if result.applied {
+                        result.text
+                    } else {
+                        original
+                    };
+                    (text, result.applied, result.reason, result.ms)
+                };
                 match desktop_mic::insert_transcript(
                     &hub.clipboard,
-                    &transcript.text,
+                    &text,
                     transcript.truncated,
                     expected.as_ref(),
                 ) {
@@ -609,6 +652,9 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
                             text: Some(insert.text),
                             truncated: insert.truncated,
                             usage: transcript.usage,
+                            polished,
+                            polish_reason,
+                            polish_ms,
                         }
                     }
                     Err(failure) => {
@@ -635,6 +681,14 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
         outcome.reason.unwrap_or("ok"),
         latency
     );
+    if outcome.polished || outcome.polish_reason.is_some() {
+        println!(
+            "[mic] polish applied={} reason={} ms={}",
+            outcome.polished,
+            outcome.polish_reason.unwrap_or("ok"),
+            outcome.polish_ms
+        );
+    }
 
     let usage = outcome
         .usage
@@ -651,6 +705,11 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
         "truncated": outcome.truncated,
         "latencyMs": latency,
         "usage": usage,
+        "polish": {
+            "applied": outcome.polished,
+            "reason": outcome.polish_reason,
+            "ms": outcome.polish_ms,
+        },
         "ts": now_ms(),
     }));
     hub.send_json(mic_state(
@@ -663,7 +722,10 @@ async fn finish_session(hub: Arc<MicSessionHub>, active: ActiveMic) {
     ));
     let result_outcome = outcome.outcome;
     let result_reason = outcome.reason;
-    hub.notify_observer(|observer| observer.on_result(owner, result_outcome, result_reason));
+    let result_polished = outcome.polished;
+    hub.notify_observer(|observer| {
+        observer.on_result(owner, result_outcome, result_reason, result_polished)
+    });
 }
 
 fn mic_state(session: &str, state: &str) -> Value {

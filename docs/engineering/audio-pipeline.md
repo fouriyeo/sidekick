@@ -31,7 +31,7 @@ owner: engineering
   → 百炼 WebSocket：run-task → task-started → 二进制 PCM → result-generated
   → mic.partial 50ms 节流回显手机/桌面
   → mic.stop(release/timeout) → finish-task → task-finished
-  → 记 usage → 最终文本一次性落字（剪贴板 + Cmd+V / 仅复制）
+  → 记 usage → 可选后置整理（≤1.2s，失败/超时回退原文）→ 最终文本一次性落字（剪贴板 + Cmd+V / 仅复制）
   → mic.result 回传手机 + 桌面浮层
   → 用户在结果卡片点「回车/清空」→ key.request → 校验目标窗口/密码框/辅助功能
   → core-graphics 合成 Return 或 ⌘A+Delete → key.result 回传手机 + 桌面浮层
@@ -125,6 +125,7 @@ owner: engineering
 | 局域网 RTT | ≤20ms | 同一 Wi-Fi，可信网络 |
 | 云端首条 partial | ≤1.5s | 从开口算；含连接/补发 |
 | 云端收尾 | ≤8s | `finish-task` 到 `task-finished` |
+| 后置整理（可选） | ≤1.2s | 超时/护栏不过直接插原文；p95 目标 ≤0.8s，见 [voice-polish.md](./voice-polish.md) |
 | 文本输入 | ≤150ms | 剪贴板 + Cmd+V |
 | **松手 → 输入完成** | **≤3s** | 目标值；p50 ≤1.5s |
 
@@ -141,6 +142,7 @@ owner: engineering
 | 云端未配置/未同意/无 Key | 不建立会话；回 `mic.error` | “云端还没配置，去电脑「语音」页…” |
 | 写失败/握手/收尾失败 | 不插入；回失败码 | “连不上百炼 / 响应超时” |
 | 云端返回空文本 | 不插入；仍记 usage | “没听清，靠近一点。” |
+| 整理超时 / 失败 / 护栏不过 | 不阻塞，插原文；`mic.result.polish.applied=false` | 无错误提示；桌面 HUD 标注「原文」 |
 | 辅助功能未授权 / 目标窗口变化 / 密码框 / 无输入框 | 只复制 | “已复制…” + 原因 |
 | 手机停止消息丢失/浮层卡住 | 看门狗或电脑端「取消录音」→ abort 云端、停手机采集 | “录音超时，已自动停止。”/“电脑端已取消录音。” |
 | 文本超长 | 截断到 2000 字 | “太长了，先输入前 2000 字。” |

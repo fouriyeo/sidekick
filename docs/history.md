@@ -55,7 +55,7 @@
 48. **2026-11-06 · 语音收回「设置 › 语音输入」单页（D101，导航部分已被 D104 取代）** — 当时桌面一级回到 概览 ⌘1 / 内容 ⌘2 / 用量 ⌘3 / 设置 ⌘4；设置新增语音单页（百炼配置 + 关键词 + 用量三段、内部不 push）；删旧语音一级页与 3 个二级页；关键词单列表 2000 上限/权重 4、`asr_keywords_save` 保留。
 49. **2026-11-07 · 语音升为第 4 个一级入口（D104，取代 D101 导航）** — 桌面 5 项：概览 ⌘1 / 内容 ⌘2 / 用量 ⌘3 / 语音 ⌘4 / 设置 ⌘5；语音单页三段不 push，未配置时侧栏 6px 琥珀点；设置删「语音输入」行；`?view=voice`/`?view=models` 落语音页。
 50. **2026-11-07 · 语音用量记账修复（D105）** — 百炼 `task-finished` 只回 `payload.output={}`，usage 实际在部分 `result-generated.payload.usage`；改为逐事件累计、task-finished 自带优先、为空用快照兜底；证据：12 个 bailian 测试全绿，价格 ¥6/¥4.5（北京）与账本自洽（368×6+46×4.5=2415 微元）。
-51. **2026-11-07 · 手机会话卡改浮层（D107）** — 会话卡绝对定位浮在宠物舞台上（top 8 / 左右 16），展开只加 `max-height` 124→324（260ms），鲸鱼固定 230 零位移；字号收一档（标题 13/18、行高 50）；完成态自动展开 + 薄荷对勾 + 1.4s 脉冲，可点发 `focus.request`；证据：692 tests、390/360/320 浅深宠物坐标零位移。
+51. **2026-11-07 · 手机会话卡改浮层（D107）** — 会话卡绝对定位浮在宠物舞台上（top 8 / 左右 16），展开只加 `max-height` 124→325（260ms），鲸鱼固定 230 零位移；字号收一档（标题 13/18、行高 50）；完成态自动展开 + 薄荷对勾 + 1.4s 脉冲，可点发 `focus.request`；证据：692 tests、390/360/320 浅深宠物坐标零位移。
 52. **2026-11-07 · 菜单栏 Token 用量小看板（D108，取代 D88「左键显示主窗口」）** — 独立 `usage-panel` 预创建隐藏窗口，左键贴图标下方弹 320×392 只读卡片；点外部/Esc/Cmd+W 收起不销毁；「打开用量页」显示主窗口并发 `sidekick-navigate`；只读复用 `token_usage_stats`、不新增协议；证据：Rust 184（含 6 个定位单测）、698 tests、58 张 QA 截图。
 53. **2026-11-07 · 看板分组 tab + 占比条加粗（D109，补 D108）** — 分组区改「客户端/会话/模型」三档下划线 tab（默认模型、切 tab 不重读账本），每组按金额 Top 3；占比条 2px→4px 圆角底轨 + 填充 75%，组内无数据给空文案；证据：`usage-panel.test` 7 例、QA 面板 4 张更新。
 54. **2026-11-07 · 动效图标统一到 `shared/ui/motion`（D110）** — 5 个基础件 `LoadingOrbit`/`LoadingDots`/`HintCheck`/`HintAsk`/`HintError`：只吃 currentColor、尺寸走 size、默认 aria-hidden、尊重减少动效；环加粗放慢；手机接入会话行/麦克风/连接页；证据：706 tests，试样台删除。
@@ -241,3 +241,10 @@
 - 落地：新增 `app/src-tauri/src/autostart.rs`——LaunchAgent plist（`~/Library/LaunchAgents/dev.sidekick.app.plist`，`RunAtLoad` + `Aqua` + `Interactive`）、偏好 `~/.sidekick/autostart.json`（缺省开）、`autostart_status` / `autostart_set` 两个命令；`lib.rs` 启动时校正登录项 + 认 `--hidden`（setup 最前面就藏窗口，抢在首帧前，不弹主窗口；**没有**改用 `window.visible:false`，实测那样会丢前台 Space）；设置页新增「启动 › 开机自动启动」开关（dev/非 macOS 禁用并说明原因）；`tauri-mock` 补假状态给浏览器 QA 走查。
 - 边界：dev 模式不注册（裸二进制），只做 macOS；不引 `tauri-plugin-autostart`（要 npm 包 + capability，且控不住「默认开 + 静默参数 + 路径自愈」）。
 - 证据：`cargo test --lib` 307 passed（新增 5 项：plist 内容/XML 转义/写删幂等/偏好往返/dev 不自称打包版）；`pnpm test` 124 files / 1012 tests 全绿（新增 AutostartRow 5 条）；`typecheck` / `lint` / `build` 通过；release 打包后装到 `/Applications/Sidekick.app` 实测：登录项写入并指向 `Contents/MacOS/desktop --hidden`，`--hidden` 启动无窗口但服务/47810 正常，正常启动窗口照旧到前台（`CGWindowListCopyWindowInfo` 校验 `onscreen`）。「登录真自启」必须重启一次才能验，留给你。
+
+## 2026-12-06 · 语音整理 S1：后置 LLM 管道 + 桌面配置 + 手机状态（D161）
+
+- 背景：ASR 输出仍是「听写稿」，用户还要手动改一遍。D152/D153/D156 的「不加 LLM 整理层」针对的是 ASR run-task 没有 system 字段；独立后置调用不冲突。产品结论：移动端不建模式 chip/sheet，设置全在桌面，手机只多一个结果状态。
+- 落地：新增 `app/src-tauri/src/polish.rs`（`polish.json` 0600、四个预设 + 额外要求 + 预览、固定护栏、1.2s 超时、失败回退原文、默认 `qwen3.8-flash` + 5 个候选/自定义模型 ID）；`mic_session.rs` 在 ASR 最终文本与 `insert_transcript` 之间调用，`mic.result` 增加 `polish { applied, reason, ms }`；手机 `mic-store` / 结果卡显示「已整理 / 原文」；桌面语音页新增「语音整理」折叠区（开关 / 只纠错 / 通顺 / 成稿 / 分条 / 额外要求 / 发送前预览 / 同意 / 模型候选与价格 / 试一句；专有名词自动注入 / 展示说明）；`tauri-mock` 补浏览器 QA 假数据。
+- 边界：手机不加 chip / sheet / 看原文；S2 费用记账后来已做；变量、按应用自动切换、完整测试台仍 P1/S3；终端/密码框/短文本不调用。模型候选默认 `qwen3.8-flash`，价格静态表 2026-12-06 核对，不联网刷新。
+- 证据：`cargo test --lib` 330 passed；`pnpm test` 126 files / 1024 tests 全绿；`typecheck` / `lint` / `build`、`check-docs` / `check-boundaries` 通过；浏览器 QA 实测折叠区开关、同意、保存、额外要求、预览、模型切换、「试一句」与「已保存」。桌面 HUD 已补「正在整理 / 已整理」标签；真实百炼 Key 的延迟/准确率与真机待验。整理用量账本 `polish_usage.json` + 语音页「语音整理」汇总已做（S2），账单对账待补。

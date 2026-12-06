@@ -456,7 +456,7 @@ pub fn now_ms() -> u64 {
 }
 
 #[cfg(unix)]
-fn set_private_permissions(path: &std::path::Path) {
+pub(crate) fn set_private_permissions(path: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
 }

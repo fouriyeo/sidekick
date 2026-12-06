@@ -105,6 +105,98 @@ export type CloudAsrSaveInput = {
   clearKey?: boolean;
 };
 
+export type PolishMode = "clean" | "smooth" | "draft" | "bullets" | "custom";
+
+export type PolishModelInfo = {
+  id: string;
+  label: string;
+  tier: string;
+  /** 元 / 百万 token，华北2（北京）官方原价。 */
+  inputCnyPerM: number;
+  outputCnyPerM: number;
+  note: string;
+};
+
+export type PolishSettings = {
+  version: number;
+  enabled: boolean;
+  mode: PolishMode;
+  model: string;
+  customPrompt: string;
+  extraPrompt: string;
+  consent: { granted: boolean; at: number };
+};
+
+export type PolishStatus = {
+  settings: PolishSettings;
+  /** 百炼 Key 与 ASR 同意是否就绪；false 时整理会回退原文。 */
+  asrReady: boolean;
+  models: PolishModelInfo[];
+  /** 预览用：实际会进提示词的前 30 个专有名词。 */
+  hotwords: string[];
+  hotwordTotal: number;
+};
+
+export type PolishSaveInput = {
+  enabled: boolean;
+  mode: PolishMode;
+  model: string;
+  customPrompt: string;
+  extraPrompt: string;
+  consent: boolean;
+};
+
+export type PolishTestInput = {
+  text: string;
+  mode: PolishMode;
+  model: string;
+  customPrompt: string;
+  extraPrompt: string;
+  consent: boolean;
+};
+
+export type PolishPreviewInput = {
+  mode: PolishMode;
+  model: string;
+  customPrompt: string;
+  extraPrompt: string;
+};
+
+export type PolishPreview = {
+  system: string;
+  user: string;
+  hotwords: string[];
+  hotwordTotal: number;
+};
+
+export type PolishTestResult = {
+  ok: boolean;
+  applied: boolean;
+  output: string;
+  reason: string | null;
+  ms: number;
+  inputTokens: number;
+  outputTokens: number;
+  costCnyMicros: number | null;
+};
+
+export type PolishUsageSummary = {
+  sessions: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  costCnyMicros: number;
+  unpricedSessions: number;
+};
+
+export type PolishUsageStats = {
+  today: PolishUsageSummary;
+  last7Days: PolishUsageSummary;
+  last30Days: PolishUsageSummary;
+  last365Days: PolishUsageSummary;
+  priceNote: string;
+};
+
 export type CloudAsrTestResult = {
   ok: boolean;
   latencyMs: number | null;
@@ -222,6 +314,12 @@ const COMMANDS = {
   asrKeywordsSave: "asr_keywords_save",
   asrUsageStats: "asr_usage_stats",
   asrUsageClear: "asr_usage_clear",
+  polishConfig: "polish_config",
+  polishSave: "polish_save",
+  polishTest: "polish_test",
+  polishPreview: "polish_preview",
+  polishUsageStats: "polish_usage_stats",
+  polishUsageClear: "polish_usage_clear",
   clipboardList: "clipboard_list",
   clipboardStatus: "clipboard_status",
   clipboardCopy: "clipboard_copy",
@@ -523,6 +621,30 @@ export function getCloudAsrStatus(): Promise<CloudAsrStatus> {
 
 export function saveCloudAsr(input: CloudAsrSaveInput): Promise<CloudAsrStatus> {
   return invoke<CloudAsrStatus>(COMMANDS.asrCloudSave, { input });
+}
+
+export function getPolishStatus(): Promise<PolishStatus> {
+  return invoke<PolishStatus>(COMMANDS.polishConfig);
+}
+
+export function savePolish(input: PolishSaveInput): Promise<PolishStatus> {
+  return invoke<PolishStatus>(COMMANDS.polishSave, { input });
+}
+
+export function previewPolish(input: PolishPreviewInput): Promise<PolishPreview> {
+  return invoke<PolishPreview>(COMMANDS.polishPreview, { input });
+}
+
+export function testPolish(input: PolishTestInput): Promise<PolishTestResult> {
+  return invoke<PolishTestResult>(COMMANDS.polishTest, { input });
+}
+
+export function getPolishUsageStats(): Promise<PolishUsageStats> {
+  return invoke<PolishUsageStats>(COMMANDS.polishUsageStats);
+}
+
+export function clearPolishUsageStats(): Promise<PolishUsageStats> {
+  return invoke<PolishUsageStats>(COMMANDS.polishUsageClear);
 }
 
 export function testCloudAsr(input: {

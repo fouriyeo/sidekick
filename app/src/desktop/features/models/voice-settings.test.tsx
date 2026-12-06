@@ -15,8 +15,41 @@ const tauri = vi.hoisted(() => ({
   saveCloudAsr: vi.fn(),
   testCloudAsr: vi.fn(),
   saveCloudKeywords: vi.fn(),
+  getPolishStatus: vi.fn(async () => ({
+    settings: {
+      version: 1,
+      enabled: false,
+      mode: "smooth",
+      model: "qwen3.8-flash",
+      customPrompt: "",
+      consent: { granted: false, at: 0 },
+    },
+    asrReady: true,
+    models: [],
+  })),
+  savePolish: vi.fn(),
+  testPolish: vi.fn(),
+  previewPolish: vi.fn(),
   getUsageStats: vi.fn(),
   clearUsageStats: vi.fn(),
+  getPolishUsageStats: vi.fn(async () => {
+    const empty = {
+      sessions: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      costCnyMicros: 0,
+      unpricedSessions: 0,
+    };
+    return {
+      today: empty,
+      last7Days: empty,
+      last30Days: empty,
+      last365Days: empty,
+      priceNote: "按百炼北京原价估算。",
+    };
+  }),
+  clearPolishUsageStats: vi.fn(),
   hotkeyStatus: vi.fn(async () => ({
     enabled: false,
     mode: "toggle",

@@ -8,6 +8,7 @@ children:
   - PRD.md
   - SPEC.md
   - ACCEPTANCE.md
+  - POLISH.md
 ---
 
 # 外设麦克风 · 一页摘要
@@ -34,7 +35,7 @@ children:
 - 不做系统级虚拟麦克风/会议麦克风（P2）。
 - 不做本机/离线转写、多厂商；百炼是唯一引擎。
 - 默认不做后台录音；键盘遥控可显式开启待命（D145），不做录音历史、不做音频落盘。
-- 不做语音指令/格式化/多语言（P1）。
+- 不做语音指令/多语言（P1）；格式化由 D161 起由独立后置层实现（[POLISH.md](./POLISH.md)）。
 - 不做手机端聊天主界面。
 
 ## 成功标准
@@ -57,6 +58,7 @@ children:
 | 你是谁 | 读什么 | 读哪节 |
 | --- | --- | --- |
 | 产品/评审 | [PRD.md](./PRD.md) | 1–3 节 + 质量自检 |
+| 产品/评审（新功能草案） | [POLISH.md](./POLISH.md) | 全部：语音整理（后置大模型）方案 |
 | 设计/前端 | [SPEC.md](./SPEC.md) | 状态机、手势、桌面浮窗、文案 |
 | 测试 | [ACCEPTANCE.md](./ACCEPTANCE.md) | 全部 P0 用例 |
 | 技术方案 | [engineering/audio-pipeline.md](../../engineering/audio-pipeline.md) + [protocol-audio.md](../../engineering/protocol-audio.md) + [asr-cloud-bailian.md](../../engineering/asr-cloud-bailian.md) | 链路 / 协议 / 云端 |

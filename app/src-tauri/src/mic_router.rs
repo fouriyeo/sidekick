@@ -1054,7 +1054,20 @@ impl SessionObserver for MicRouter {
         );
     }
 
-    fn on_result(&self, owner: SessionOwner, outcome: &str, reason: Option<&str>) {
+    fn on_polishing(&self, _owner: SessionOwner) {
+        mic_hud::show(
+            &self.app,
+            json!({ "v": 1, "state": "polishing", "ts": now_ms() }),
+        );
+    }
+
+    fn on_result(
+        &self,
+        owner: SessionOwner,
+        outcome: &str,
+        reason: Option<&str>,
+        polished: bool,
+    ) {
         if matches!(owner, SessionOwner::Remote(_)) {
             self.remote.clear_pending();
         }
@@ -1071,7 +1084,7 @@ impl SessionObserver for MicRouter {
         };
         mic_hud::show(
             &self.app,
-            json!({ "v": 1, "state": state, "reason": reason, "ts": now_ms() }),
+            json!({ "v": 1, "state": state, "reason": reason, "polished": polished, "ts": now_ms() }),
         );
         let linger = if state == "failed" {
             HUD_ERROR_LINGER

@@ -148,6 +148,41 @@ describe("MicButton 竖屏胶囊", () => {
     expect(screen.queryByRole("button", { name: "取消录音" })).toBeNull();
   });
 
+  it("结果卡状态区分已整理与原文", () => {
+    useMicStore.setState({
+      phase: "delivered",
+      result: {
+        outcome: "inserted",
+        reason: null,
+        text: "整理后的文本",
+        truncated: false,
+        message: "已输入",
+        polishPresent: true,
+        polished: true,
+        at: Date.now(),
+      },
+    });
+    renderButton();
+    expect(screen.getByText("已输入 · 已整理")).toBeTruthy();
+    cleanup();
+
+    useMicStore.setState({
+      phase: "delivered",
+      result: {
+        outcome: "inserted",
+        reason: null,
+        text: "原始文本",
+        truncated: false,
+        message: "已输入",
+        polishPresent: true,
+        polished: false,
+        at: Date.now(),
+      },
+    });
+    renderButton();
+    expect(screen.getByText("已输入 · 原文")).toBeTruthy();
+  });
+
   it("结果卡片出现时同样在胶囊上方独立覆盖层", () => {
     useMicStore.setState({
       phase: "delivered",

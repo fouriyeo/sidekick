@@ -93,6 +93,10 @@ mod panel_glass;
 
 #[cfg(desktop)]
 mod pairing;
+#[cfg(desktop)]
+mod polish;
+#[cfg(desktop)]
+mod polish_usage;
 
 #[cfg(desktop)]
 #[tauri::command]
@@ -144,6 +148,7 @@ pub fn run() {
 
             let asr_cloud = std::sync::Arc::new(asr_cloud::AsrCloudState::new());
             app.manage(asr_cloud.clone());
+            app.manage(polish::PolishState::new());
 
             let usage = std::sync::Arc::new(asr_usage::UsageStore::new());
             app.manage(usage.clone());
@@ -381,6 +386,12 @@ pub fn run() {
             asr_cloud::asr_keywords_save,
             asr_usage::asr_usage_stats,
             asr_usage::asr_usage_clear,
+            polish::polish_config,
+            polish::polish_save,
+            polish::polish_test,
+            polish::polish_preview,
+            polish_usage::polish_usage_stats,
+            polish_usage::polish_usage_clear,
             token_usage::token_usage_stats,
             token_pricing::token_pricing_status,
             token_pricing::token_pricing_refresh,

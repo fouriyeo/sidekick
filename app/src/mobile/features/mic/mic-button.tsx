@@ -694,7 +694,16 @@ export function MicButton({
   const showResult = (phase === "delivered" || phase === "error") && (result || error);
   const failed = phase === "error" || result?.outcome === "failed";
   const inserted = result?.outcome === "inserted";
-  const resultTitle = failed ? "没成功" : inserted ? MIC_COPY.inserted : "已复制";
+  const polishSuffix = result?.polishPresent
+    ? result.polished
+      ? MIC_COPY.polished
+      : MIC_COPY.original
+    : "";
+  const resultTitle = failed
+    ? "没成功"
+    : inserted
+      ? `${MIC_COPY.inserted}${polishSuffix}`
+      : `${MIC_COPY.copiedShort}${polishSuffix}`;
   const metaText = keyError ?? keyNotice;
   const contentText = result?.text ?? error ?? result?.message ?? "";
   const showLiveCard = Boolean(partialText) && (recording || processing);
