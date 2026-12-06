@@ -76,8 +76,6 @@ chrono = { version = "0.4", features = ["clock"] }
 jni = "0.21"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# 机主声纹：CAM++ 端侧推理（FBank/embedding 自带），只进桌面包，Android 不编译。
-sherpa-onnx = { version = "=2.0.3", default-features = false, features = ["shared"] }
 macos-accessibility-client = "0.0.2"
 security-framework = "3"
 # 菜单栏看板的真玻璃底衬（D117，见 src/panel_glass.rs）：CSS 的 backdrop-filter

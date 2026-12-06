@@ -97,15 +97,13 @@ owner: engineering
   "truncated": false,
   "latencyMs": 1820,
   "usage": { "inputTokens": 85, "outputTokens": 4, "totalTokens": 89, "audioDurationMs": 2000 },
-  "speaker": { "decision": "owner", "score": 0.83 },
   "ts": 1730000000000
 }
 ```
 
 - `outcome`：`inserted`（自动输入）、`copied`（仅复制）、`failed`。
-- `reason`：`accessibility_off` / `target_mismatch` / `secure_input` / `paste_failed` / `speaker_mismatch` / `empty_transcript` / `asr_failed` / `asr_timeout` / `insert_failed` / `session_busy` / `session_mismatch` / `voiceprint_*` / `cloud_*`。
+- `reason`：`accessibility_off` / `target_mismatch` / `secure_input` / `paste_failed` / `empty_transcript` / `asr_failed` / `asr_timeout` / `insert_failed` / `session_busy` / `session_mismatch` / `cloud_*`。
 - `text` 只给手机最近一次结果卡片用；不写日志、不落库。`truncated` 表示原文超过 2000 字、只输入了前 2000 字。
-- `speaker`（可选，机主声纹）：`decision` 为 `owner` / `other` / `unknown` / `enroll`；`score` 是 cosine，`count`/`required` 只在注册进度里有。旧服务端没有这个字段；新客户端按“未打分、正常插入”处理。
 - `usage`：百炼返回的 token/时长；失败但百炼返回 usage 时也可能有。不带 `engine`/`model`/`fallback`。
 
 ### 3.5 mic.partial（桌面 → 手机/桌面 UI）

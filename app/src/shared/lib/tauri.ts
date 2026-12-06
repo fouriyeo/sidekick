@@ -113,21 +113,6 @@ export type CloudAsrTestResult = {
   message: string | null;
 };
 
-/** 机主声纹：本地 CAM++ 模板状态。 */
-export type VoiceprintStatus = {
-  supported: boolean;
-  modelPresent: boolean;
-  enrolled: boolean;
-  enabled: boolean;
-  threshold: number;
-  samples: number;
-  required: number;
-  enrolling: boolean;
-  enrollRemaining: number;
-  modelPath: string;
-  updatedAt: number | null;
-};
-
 /** 单次/单日/区间用量汇总；金额单位为人民币微元（1 元 = 1,000,000）。 */
 export type UsageSummary = {
   sessions: number;
@@ -237,12 +222,6 @@ const COMMANDS = {
   asrKeywordsSave: "asr_keywords_save",
   asrUsageStats: "asr_usage_stats",
   asrUsageClear: "asr_usage_clear",
-  voiceprintStatus: "voiceprint_status",
-  voiceprintArmEnroll: "voiceprint_arm_enroll",
-  voiceprintCancelEnroll: "voiceprint_cancel_enroll",
-  voiceprintSetEnabled: "voiceprint_set_enabled",
-  voiceprintSetThreshold: "voiceprint_set_threshold",
-  voiceprintDelete: "voiceprint_delete",
   clipboardList: "clipboard_list",
   clipboardStatus: "clipboard_status",
   clipboardCopy: "clipboard_copy",
@@ -345,7 +324,6 @@ const EVENTS = {
   hotkeyChanged: "hotkey-changed",
   hotkeyTested: "hotkey-tested",
   micRoutingChanged: "mic-routing-changed",
-  voiceprintChanged: "voiceprint-changed",
   micHud: "mic-hud",
 } as const;
 
@@ -417,7 +395,6 @@ const wordChangedChannel = createEventChannel(EVENTS.wordChanged);
 const hotkeyChangedChannel = createEventChannel(EVENTS.hotkeyChanged);
 const hotkeyTestedChannel = createEventChannel(EVENTS.hotkeyTested);
 const micRoutingChangedChannel = createEventChannel(EVENTS.micRoutingChanged);
-const voiceprintChangedChannel = createEventChannel(EVENTS.voiceprintChanged);
 const micHudChannel = createEventChannel(EVENTS.micHud);
 
 export async function getAppRole(): Promise<AppRole> {
@@ -565,52 +542,6 @@ export function clearCloudAsr(): Promise<CloudAsrStatus> {
 /** 只保存关键词，不触碰同意状态、API Key 与其他识别参数。 */
 export function saveCloudKeywords(keywords: string[]): Promise<CloudAsrStatus> {
   return invoke<CloudAsrStatus>(COMMANDS.asrKeywordsSave, { keywords });
-}
-
-export function getVoiceprintStatus(): Promise<VoiceprintStatus> {
-  return invoke<VoiceprintStatus>(COMMANDS.voiceprintStatus);
-}
-
-/** 点一次「录 3 段」：之后 3 次正常语音输入只做声纹注册，不落字。 */
-export function armVoiceprintEnroll(samples = 3): Promise<VoiceprintStatus> {
-  return invoke<VoiceprintStatus>(COMMANDS.voiceprintArmEnroll, { samples });
-}
-
-export function cancelVoiceprintEnroll(): Promise<VoiceprintStatus> {
-  return invoke<VoiceprintStatus>(COMMANDS.voiceprintCancelEnroll);
-}
-
-export function setVoiceprintEnabled(enabled: boolean): Promise<VoiceprintStatus> {
-  return invoke<VoiceprintStatus>(COMMANDS.voiceprintSetEnabled, { enabled });
-}
-
-export function setVoiceprintThreshold(threshold: number): Promise<VoiceprintStatus> {
-  return invoke<VoiceprintStatus>(COMMANDS.voiceprintSetThreshold, { threshold });
-}
-
-export function deleteVoiceprint(): Promise<VoiceprintStatus> {
-  return invoke<VoiceprintStatus>(COMMANDS.voiceprintDelete);
-}
-
-export function subscribeVoiceprintChanged(
-  handler: (status: VoiceprintStatus) => void,
-): Unsubscribe {
-  return voiceprintChangedChannel((payload) => {
-    if (isVoiceprintStatus(payload)) handler(payload);
-  });
-}
-
-function isVoiceprintStatus(value: unknown): value is VoiceprintStatus {
-  if (typeof value !== "object" || value === null) return false;
-  const status = value as Record<string, unknown>;
-  return (
-    typeof status.supported === "boolean" &&
-    typeof status.modelPresent === "boolean" &&
-    typeof status.enrolled === "boolean" &&
-    typeof status.enabled === "boolean" &&
-    typeof status.threshold === "number" &&
-    typeof status.enrolling === "boolean"
-  );
 }
 
 export function getUsageStats(): Promise<UsageStats> {

@@ -190,7 +190,6 @@ pub fn insert_transcript(
     text: &str,
     truncated: bool,
     expected_app: Option<&FrontApp>,
-    allow_paste: bool,
 ) -> Result<MicInsertResult, MicFailure> {
     clipboard
         .write_text_and_record(text, "voice")
@@ -198,16 +197,6 @@ pub fn insert_transcript(
             code: "insert_failed",
             message: error,
         })?;
-
-    // 声纹判定不是机主：只把文字放进剪贴板，绝不合成 ⌘V。
-    if !allow_paste {
-        return Ok(MicInsertResult {
-            outcome: "copied",
-            reason: Some("speaker_mismatch"),
-            text: text.to_string(),
-            truncated,
-        });
-    }
 
     let current_app = front_app();
     let same_app = expected_app

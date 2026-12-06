@@ -2,7 +2,7 @@
 doc: INDEX
 title: Sidekick 文档总索引
 status: active
-updated: 2026-11-13
+updated: 2026-12-06
 load: always
 children:
   - product/INDEX.md
@@ -10,6 +10,7 @@ children:
   - prd/INDEX.md
   - engineering/INDEX.md
   - design/INDEX.md
+  - explorations/INDEX.md
 ---
 
 # Sidekick 文档总索引
@@ -42,6 +43,7 @@ children:
 | 前端架构、依赖、平台边界 | [standards/engineering.md](./standards/engineering.md) | [frontend-architecture.md](./frontend-architecture.md) / [dependency-policy.md](./dependency-policy.md) |
 | 环境、构建、调试 | 直接读 | [setup.md](./setup.md) |
 | 发版：打包、签名、上传 GitHub Releases、回滚补发 | [engineering/release.md](./engineering/release.md) | [setup.md](./setup.md) |
+| 查已删除/冻结功能的探索记录 | [explorations/INDEX.md](./explorations/INDEX.md) | 该探索 1–2 篇 |
 | 维护文档体系 | [standards/documentation.md](./standards/documentation.md) | 本页 |
 | 参与贡献 / 报告安全问题 | [../.github/CONTRIBUTING.md](../.github/CONTRIBUTING.md) / [../.github/SECURITY.md](../.github/SECURITY.md) | 无 |
 
@@ -62,7 +64,8 @@ docs/
 ├─ standards/                   # 文档/产品/交互/视觉/工程/git 规范
 ├─ prd/                         # pet / mic / hook / usage / shell / memo / english-corner / playground
 ├─ engineering/                 # 技术方案 + pitfalls.md（坑与硬约束）
-└─ design/                      # 设计归档（ARCHIVE.md，只读结论）
+├─ design/                      # 设计归档（ARCHIVE.md，只读结论）
+└─ explorations/                # 做过但未进主线的探索归档（如 voiceprint）
 ```
 
 ## 3. 事实的唯一归属

@@ -11,15 +11,6 @@ export const MIC_STATUS_COPY = {
   copiedTargetChanged: "窗口变了，已复制到电脑。",
   copiedSecureInput: "当前是密码框，已复制。",
   copiedFallback: "已复制到电脑。",
-  /** 机主声纹：明确不是机主时只复制、不自动粘贴。 */
-  speakerMismatch: "没认出是机主，已复制到电脑；要用就手动粘贴。",
-  voiceprintEnrolled: "声纹已录入，继续下一段。",
-  voiceprintReady: "声纹已录好，之后只识别你的声音。",
-  voiceprintTooShort: "这段太短了，说满 2 秒再录。",
-  voiceprintTooQuiet: "声音太小，靠近麦克风再录。",
-  voiceprintClipping: "声音爆了，离远一点再录。",
-  voiceprintModelMissing: "声纹模型还没装好，去电脑「语音 › 机主声纹」看提示。",
-  voiceprintModelFailed: "声纹模型加载失败，重启 Sidekick 再试。",
   truncated: "太长了，只输入了前 2000 字。",
   warning: "快到 1 分钟了",
   cloudNotConfigured: "云端还没配置，去电脑「模型」页填百炼地址和 API Key。",
@@ -93,12 +84,6 @@ export function micReasonText(outcome: string, reason?: string | null): string {
       return MIC_STATUS_COPY.copiedTargetChanged;
     case "secure_input":
       return MIC_STATUS_COPY.copiedSecureInput;
-    case "speaker_mismatch":
-      return MIC_STATUS_COPY.speakerMismatch;
-    case "voiceprint_enrolled":
-      return MIC_STATUS_COPY.voiceprintEnrolled;
-    case "voiceprint_ready":
-      return MIC_STATUS_COPY.voiceprintReady;
     default:
       return MIC_STATUS_COPY.copiedFallback;
   }
@@ -140,17 +125,6 @@ export function micErrorText(code: string): string {
       return MIC_STATUS_COPY.cloudInternal;
     case "cloud_key_unavailable":
       return MIC_STATUS_COPY.cloudKeyUnavailable;
-    case "voiceprint_too_short":
-      return MIC_STATUS_COPY.voiceprintTooShort;
-    case "voiceprint_too_quiet":
-      return MIC_STATUS_COPY.voiceprintTooQuiet;
-    case "voiceprint_clipping":
-      return MIC_STATUS_COPY.voiceprintClipping;
-    case "voiceprint_model_missing":
-      return MIC_STATUS_COPY.voiceprintModelMissing;
-    case "voiceprint_model_failed":
-    case "voiceprint_embedding_failed":
-      return MIC_STATUS_COPY.voiceprintModelFailed;
     default:
       return MIC_STATUS_COPY.empty;
   }

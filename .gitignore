@@ -9,9 +9,6 @@ node_modules/
 # Tauri Android generated project (regenerate: pnpm tauri android init)
 app/src-tauri/gen/
 
-# 机主声纹运行时：sherpa-onnx 动态库（约 33MB，本机/构建机用 scripts/fetch-voiceprint.sh 生成，不入库）
-app/src-tauri/vendor/
-
 # QA/走查过程产物（落点与清理见 docs/engineering/quality.md §5.1；随时可整目录删除）
 /artifacts/
 

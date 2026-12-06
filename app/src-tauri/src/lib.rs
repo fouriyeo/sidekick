@@ -55,9 +55,6 @@ mod mic_router;
 /// 桌面端统一语音会话核（手机远端帧与本机采集帧共用）。
 #[cfg(desktop)]
 mod mic_session;
-/// 机主声纹：本地 CAM++ 注册/打分；只做桌面，Android 为空实现。
-#[cfg(desktop)]
-mod voiceprint;
 #[cfg(mobile)]
 mod haptics;
 #[cfg(mobile)]
@@ -190,15 +187,12 @@ pub fn run() {
             app.manage(remote.clone());
 
             let keys = std::sync::Arc::new(desktop_keys::KeyRegistry::new());
-            let voiceprint = voiceprint::VoiceprintService::new(handle.clone());
-            app.manage(voiceprint.clone());
             let mic_hub = mic_session::MicSessionHub::new(
                 hook.sender(),
                 clipboard.clone(),
                 asr_cloud.clone(),
                 usage.clone(),
                 keys.clone(),
-                voiceprint,
             );
             let router =
                 mic_router::MicRouter::new(handle.clone(), remote.clone(), mic_hub.clone());
@@ -435,13 +429,7 @@ pub fn run() {
             today::desktop::today_todo_add,
             today::desktop::today_todo_toggle,
             today::desktop::today_todo_remove,
-            today::desktop::today_search,
-            voiceprint::voiceprint_status,
-            voiceprint::voiceprint_arm_enroll,
-            voiceprint::voiceprint_cancel_enroll,
-            voiceprint::voiceprint_set_enabled,
-            voiceprint::voiceprint_set_threshold,
-            voiceprint::voiceprint_delete
+            today::desktop::today_search
         ]);
 
     #[cfg(mobile)]

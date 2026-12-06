@@ -1,3 +1,0 @@
-[env]
-# 机主声纹运行时：sherpa-onnx 2.0.3 动态库（本机/构建机用 scripts/fetch-voiceprint.sh 生成，不入库）。
-SHERPA_ONNX_LIB_DIR = { value = "src-tauri/vendor/sherpa-onnx/lib", relative = true }
