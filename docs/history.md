@@ -255,3 +255,4 @@
 - 落地：`package-release.sh` 支持 `--tag`（默认当天），把 tag 转 semver 临时写进 `tauri.conf.json`（退出还原），Android versionName/versionCode 由 Tauri CLI 派生；新增 `update_check.rs`（`check_update` 查 GitHub releases/latest 比对 tag、`open_external_url` 只放行 github.com https，桌面 `open` / Android JNI ACTION_VIEW），双端注册；前端 `useAppVersion`（0.1.0 哨兵显示「开发版」）+ `protocol/update.ts` + 双端 `UpdateRows`（检查中/已是最新/有新版/失败可重试，新版给说明摘要与下载按钮）；dev mock 补三个命令。顺手修 `today-store.test.ts` 写死日期跨周必挂的既有问题（pitfalls §26）。
 - 边界：不做后台自动检查/自动下载；手机直连 GitHub 失败只提示重试；同日同 tag 覆盖重发检查不出新版；跨天打包/发布须给两个脚本传同一 `--tag`（release.md §4）。
 - 证据：`cargo test update_check` 7 项；`pnpm test` 129 files / 1035 tests 全绿；typecheck/lint/build、check-docs/check-boundaries 通过。正式包版本显示与真机检查更新待验。
+- 发版（同日）：v2026.12.07 已发布（APK 16.6MB / DMG 23.8MB，签名 CN=Sidekick）；本机 /Applications/Sidekick.app 已替换为 2026.12.7 并启动，`/download/apk` 内嵌包与 release APK 哈希一致（c6702aec…）。本次桌面为 ad-hoc 签名（钥匙串缺「Sidekick Dev」身份，辅助功能需重新授权；重建跑 scripts/setup-dev-signing.sh）。
