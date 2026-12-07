@@ -1,6 +1,6 @@
 # 项目状态
 
-最后更新：2026-12-06
+最后更新：2026-12-07
 
 > 当前快照（能跑什么 / 待验收 / 技术债 / 下一步）。逐日变更见 [history.md](./history.md)，关键取舍见 [decisions.md](./decisions.md)，回归测试见 [engineering/quality.md](./engineering/quality.md#8)。
 
@@ -27,7 +27,8 @@
 | 剪贴板历史：搜索 / 置顶 / 隐私过滤 / 暂停，最多保留 10–200 可配 | ✅ 真机已验证 | [engineering/clipboard-manager.md](./engineering/clipboard-manager.md) |
 | AI 联动（DSH hook v3）：会话状态与粗粒度工具类别推手机、一键唤起 DSH | 🚧 代码完成（真机/隐私验收待） | [prd/hook/INDEX.md](./prd/hook/INDEX.md) · [engineering/dsh-hook.md](./engineering/dsh-hook.md) |
 | 宠物：BoopFace 皮肤 201 + 12 个动作（四态 + 录音/连接/会话/问候）+ 状态机/存档 + 屏幕常亮 + 触感 | 🚧 代码完成（真机首轮通过，30 分钟 soak 与动作逐项待补） | [prd/pet/INDEX.md](./prd/pet/INDEX.md) · [engineering/pet-runtime.md](./engineering/pet-runtime.md) |
-| 发布打包：固定文件名 dmg + 本地密钥签名 APK；`release/` 不入库（D125），分发走 GitHub Releases | ✅ 脚本可用；v2026.12.02 桌面包与 release APK 已装本机（桌面 Dev 签名、`/download/apk` 内嵌包哈希一致）；正式签名/公证未做 | [release/README.md](../release/README.md) · [decisions.md](./decisions.md)（D63/D125） |
+| 发布打包：固定文件名 dmg + 本地密钥签名 APK；`release/` 不入库（D125），分发走 GitHub Releases；打包时 tag 版本注入构建（D162） | ✅ 脚本可用；v2026.12.02 桌面包与 release APK 已装本机（桌面 Dev 签名、`/download/apk` 内嵌包哈希一致）；正式签名/公证未做 | [release/README.md](../release/README.md) · [decisions.md](./decisions.md)（D63/D125） |
+| 版本与检查更新（D162）：双端关于页真实版本（dev 显示开发版）+ 查 GitHub 最新 Release，有新版给说明摘要与下载跳转（桌面 DMG / 手机 APK） | 🚧 代码完成：Rust 337 / 前端 1035 tests、typecheck/lint/build、check-docs/boundaries 通过；正式包版本显示与真机检查更新待验 | [engineering/release.md](./engineering/release.md) · [decisions.md](./decisions.md)（D162） |
 
 ## 2. 待验收（真机 / 目检 / 回归）
 

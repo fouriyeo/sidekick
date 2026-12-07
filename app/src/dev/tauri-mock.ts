@@ -1051,6 +1051,25 @@ export function installTauriMock(): void {
   const internals: MockInternals = {
     async invoke(command, args) {
       if (command === "app_role") return role;
+      // 版本号：dev 哨兵 0.1.0，前端显示「开发版」。
+      if (command === "plugin:app|version") return "0.1.0";
+      // 检查更新：固定返回一份「有新版」样本，方便走查新版 UI。
+      if (command === "check_update") {
+        return {
+          current: "0.1.0",
+          latest: "2026.12.6",
+          hasUpdate: true,
+          notes: "## Sidekick v2026.12.06\n- 新增今天页\n- 语音整理后置层",
+          pageUrl: "https://github.com/fouriyeo/sidekick/releases/tag/v2026.12.06",
+          apkUrl:
+            "https://github.com/fouriyeo/sidekick/releases/download/v2026.12.06/Sidekick-Android.apk",
+          dmgUrl:
+            "https://github.com/fouriyeo/sidekick/releases/download/v2026.12.06/Sidekick-macOS.dmg",
+          publishedAt: "2026-12-06T08:00:00Z",
+        };
+      }
+      // 浏览器没有系统浏览器跳转：静默成功。
+      if (command === "open_external_url") return null;
       // 快捷键与顶部 HUD 在浏览器里没有原生键盘监听：返回一份可交互的假状态。
       if (command === "hotkey_status") return mockHotkeyStatus();
       if (command === "hotkey_save") {

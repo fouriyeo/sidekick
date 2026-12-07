@@ -2,7 +2,7 @@
 doc: engineering/release
 title: 发版 runbook（打包 / 签名 / 发布 / 回滚）
 status: active
-updated: 2026-11-08
+updated: 2026-12-07
 load: on-demand
 owner: engineering
 ---
@@ -17,7 +17,7 @@ owner: engineering
 
 ```bash
 cd app && pnpm install          # 首次
-scripts/package-release.sh      # 先安卓后桌面 → release/ 两个固定文件名
+scripts/package-release.sh      # 先安卓后桌面 → release/ 两个固定文件名；tag 版本注入构建
 scripts/publish-release.sh      # 上传 GitHub Releases（tag 默认 vYYYY.MM.DD）
 ```
 
@@ -53,7 +53,7 @@ package-desktop.sh  →  release/Sidekick-macOS.dmg
 | --- | --- | --- |
 | `scripts/package-android.sh` | release 构建（aarch64）→ `zipalign` → `apksigner`；首次自动建 keystore；退出时 `restore-desktop-features.mjs` 补回被剥掉的 `macos-private-api` | `release/Sidekick-Android.apk` |
 | `scripts/package-desktop.sh` | `pnpm tauri build` → 复制 dmg；用「Sidekick Dev」签名（找不到则 ad-hoc 并告警）；嵌入当下磁盘上的 APK | `release/Sidekick-macOS.dmg` |
-| `scripts/package-release.sh` | 上面两个串联，末尾提示下一步 | 两个文件 |
+| `scripts/package-release.sh` | tag 版本注入（临时改写 tauri.conf.json，退出还原）+ 上面两个串联，末尾提示下一步；支持 `--tag` | 两个文件 |
 | `scripts/publish-release.sh` | 校验 + 上传 GitHub Releases | release 页面 |
 
 - 文件名固定、每次覆盖，**不建版本号目录**；版本靠 Release tag 区分。
@@ -65,7 +65,9 @@ package-desktop.sh  →  release/Sidekick-macOS.dmg
 - 默认 tag：`vYYYY.MM.DD`（`publish-release.sh` 按当天生成），标题 `Sidekick vYYYY.MM.DD`。
 - 同日多次发布：用**同一个 tag** 重跑 `publish-release.sh`（脚本走 `gh release upload --clobber` 覆盖两个 asset），不要造 `-2` 后缀。
 - 需要语义化 tag：`scripts/publish-release.sh --tag v0.1.0`。
-- tag 是唯一版本号；`app/src-tauri/tauri.conf.json` 的 `version` 目前固定 `0.1.0`，未参与发布流程。
+- tag 是唯一版本号；`package-release.sh` 打包时把 tag 转 semver 临时写进 `tauri.conf.json`（`v2026.12.06` → `2026.12.6`，退出还原，仓库不留脏文件），Android versionName/versionCode 由 Tauri CLI 从它派生（D162）。仓库里的 `0.1.0` 是 dev 哨兵，关于页显示「开发版」。
+- 跨天打包/发布或自定义 tag：两个脚本传**同一个** `--tag`（如 `package-release.sh --tag v0.1.0` + `publish-release.sh --tag v0.1.0`），否则包内版本与 Release tag 对不上，应用内「检查更新」会误判。
+- 单独跑 `package-desktop.sh` / `package-android.sh` 不注入版本（产物显示开发版）；发版唯一入口是 `package-release.sh`。
 - **只有二进制/功能有变化才发版**：纯文档、纯重构、纯 CI 调整不发 Release（它们进 git 历史与 [history.md](../history.md)）。
 
 ## 5. 发布
@@ -98,6 +100,7 @@ scripts/publish-release.sh             # 正式发布
 | --- | --- | --- |
 | asset 齐、尺寸对 | `gh release view <tag> --json assets` | 两个 asset，APK ≈16MB / DMG ≈23MB |
 | APK 签名 | `apksigner verify --print-certs release/Sidekick-Android.apk` | V3 Signer = `CN=Sidekick` |
+| 版本注入生效 | 双端关于页「版本」行 | 显示 tag 对应版本（如 `2026.12.6`），不是「开发版」 |
 | DMG 可挂载 | 双击或 `hdiutil attach` | 出现 `Sidekick.app` |
 | 桌面内嵌包与本地一致 | `shasum -a 256 release/Sidekick-Android.apk`，再在桌面 `/download/apk` 下载同一份比对 | 哈希一致（说明 DMG 不是旧包） |
 | 落地页 | 手机浏览器扫码打开桌面地址 | 能下载 APK；企业网见 [pitfalls §3](./pitfalls.md#3-android-真机与权限) |
@@ -123,7 +126,8 @@ scripts/publish-release.sh             # 正式发布
 - **代码回滚**：`git revert` 新提交即可；Release 历史保留，不要改已发布的 tag。
 - **补丁重发**：同一版本 tag 重跑 `package-release.sh` + `publish-release.sh`（asset 覆盖，tag 不动）；说明里会带最新提交。
 - **撤回某版本**：`gh release delete <tag> --yes --cleanup-tag`；本地两个包不受影响。
-- 未做：Apple Developer 签名与公证、自动更新、版本号自动递增。当前 macOS 包未签名/未公证，Gatekeeper 拦截时右键 → 打开；正式签名列入 P2。
+- 已做：应用内「检查更新」（双端关于页，查 GitHub 最新 Release + 跳转下载，D162）与打包时版本注入。
+- 未做：Apple Developer 签名与公证、后台自动更新（updater 需要更新包签名基建）。当前 macOS 包未签名/未公证，Gatekeeper 拦截时右键 → 打开；正式签名列入 P2。
 
 ## 9. `release/` 目录的边界
 

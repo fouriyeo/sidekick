@@ -36,6 +36,7 @@ import {
   type RemoteMicAction,
 } from "@/protocol/remote-mic";
 import type { DiaryDay, DiaryEntry, SearchHit, TodoItem } from "@/protocol/today";
+import type { UpdateInfo } from "@/protocol/update";
 import {
   isWordChangedEvent,
   type WordDetail,
@@ -341,6 +342,8 @@ const COMMANDS = {
   hotkeyTestDisarm: "hotkey_test_disarm",
   autostartStatus: "autostart_status",
   autostartSet: "autostart_set",
+  checkUpdate: "check_update",
+  openExternalUrl: "open_external_url",
   micRoutingStatus: "mic_routing_status",
   micRoutingSave: "mic_routing_save",
   micPermissionRequest: "mic_permission_request",
@@ -1443,4 +1446,16 @@ export function todaySearch(query: string): Promise<SearchHit[]> {
 /** 桌面：触发一次与全局快捷键相同的「手机录音」动作（今天页「记一条」）。 */
 export function remoteMicTrigger(): Promise<void> {
   return invoke<void>(COMMANDS.remoteMicTrigger);
+}
+
+// ── 关于页：版本检查（双端）────────────────────────────────────────────
+
+/** 查 GitHub 最新 Release；网络失败会 reject，界面提示重试。 */
+export function checkUpdate(): Promise<UpdateInfo> {
+  return invoke<UpdateInfo>(COMMANDS.checkUpdate);
+}
+
+/** 打开系统浏览器下载新版；原生层只放行 github.com 的 https 链接。 */
+export function openExternalUrl(url: string): Promise<void> {
+  return invoke<void>(COMMANDS.openExternalUrl, { url });
 }

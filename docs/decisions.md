@@ -910,3 +910,11 @@
 - 边界：每次会话最多一次非流式调用，1.2s 硬超时，失败/超时/护栏不过插原文；不改 ASR 请求、热词、context；不保存原文/提示词全文；不自动回车。
 - 代价：手机不能临时切模式；长口述要先去桌面改默认；成稿多行在终端强制原样，VS Code 内置终端无法识别。
 - 证据：产品方案 docs/prd/mic/POLISH.md；技术方案 docs/engineering/voice-polish.md；S1 实现：`cargo test --lib` 330、`pnpm test` 1024、typecheck/lint/build、check-docs/boundaries 通过，浏览器 QA 走通桌面折叠区开关/同意/保存/额外要求/预览；整理用量账本与面板已做（S2）；真实百炼 Key 的延迟与准确率、真机待验。
+
+## D162 · 版本检查只做「检查 + 提示 + 跳转下载」，不做应用内安装与 updater（2026-12-07）｜生效
+
+- 决策：发布脚本把 Release tag 注入构建版本（`v2026.12.06` → semver `2026.12.6`，打包时临时改写 tauri.conf.json、退出还原）；双端关于页显示真实版本（dev 哨兵 0.1.0 显示「开发版」），新增「检查更新」：查 GitHub releases/latest 比对 tag，有新版展示说明摘要 + 下载按钮，打开系统浏览器（桌面 DMG / 手机 APK 直链，asset 缺失兜底 Release 页）。外链命令只放行 github.com 的 https。
+- 原因：Tauri updater 要求更新包签名 + `.app.tar.gz` 产物，而 Apple 签名/公证未做（P2）；应用内拉起 APK 安装要新增 REQUEST_INSTALL_PACKAGES 权限。最小有效路径是复用现有手动安装流程，零新权限零新依赖。
+- 边界：不做后台自动检查/自动下载；手机直连 GitHub 失败只提示重试，不做经电脑代查（桌面内嵌 APK 是随桌面版本的旧包，指过去会误导）；同日同 tag 覆盖重发检查不出新版（tag 是唯一版本号的既有限制）。
+- 代价：用户要手动下载并拖装/覆盖装；跨天打包与发布须给两个脚本传同一 `--tag`。
+- 证据：`cargo test update_check` 7 项（tag 归一化/比较/asset 兜底/非法 tag）；前端 UpdateRows 双端状态机测试 + summarizeNotes 单测；发版流程见 docs/engineering/release.md §4。真机与正式包版本显示待验。

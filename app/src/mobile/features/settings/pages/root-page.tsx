@@ -5,16 +5,10 @@ import { useFirstUseStore } from "@/mobile/features/first-use/store";
 import { useMemoStore } from "@/mobile/features/memo/memo-store";
 import { usePetStore } from "@/mobile/features/pet/pet-store";
 import { useUiStore } from "@/mobile/ui-store";
+import { useAppVersion } from "@/shared/lib/app-version";
 import { setThemePreference, type ThemePreference, useTheme } from "@/shared/lib/theme";
 import { useFirstUseSteps } from "../first-use-steps";
-import {
-  APP_VERSION,
-  CARD_CLASS,
-  ChoiceBlock,
-  Hairline,
-  SettingsRow,
-  SettingsSubPage,
-} from "../settings-ui";
+import { CARD_CLASS, ChoiceBlock, Hairline, SettingsRow, SettingsSubPage } from "../settings-ui";
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
   { value: "system", label: "跟随系统" },
@@ -40,6 +34,7 @@ export function SettingsRootPage() {
   const firstUseDismissed = useFirstUseStore((state) => state.dismissed);
   const { remaining } = useFirstUseSteps();
   const { preference } = useTheme();
+  const version = useAppVersion();
 
   const showChecklist = firstUseHydrated && !firstUseDismissed;
   // 读不到 Key 状态（还没读完或失败）按「未配置」处理，与备忘录页的口径一致。
@@ -116,7 +111,7 @@ export function SettingsRootPage() {
             icon={Info}
             title="数据与关于"
             description="本机数据、消息通道、重置宠物"
-            value={APP_VERSION}
+            value={version}
             onClick={() => setSettingsRoute("about")}
           />
         </section>

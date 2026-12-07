@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
     enabled,
     path: "~/Library/LaunchAgents/dev.sidekick.app.plist",
   })),
+  checkUpdate: vi.fn(),
+  openExternalUrl: vi.fn(async () => undefined),
   normalizeError: (error: unknown): string =>
     error instanceof Error ? error.message : String(error),
 }));

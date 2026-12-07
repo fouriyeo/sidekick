@@ -33,6 +33,8 @@ mod desktop_mic;
 #[cfg(desktop)]
 mod desktop_server;
 mod discovery;
+/// 关于页版本检查（双端）：查 GitHub 最新 Release + 打开下载链接。
+mod update_check;
 #[cfg(desktop)]
 mod dsh_hook;
 #[cfg(desktop)]
@@ -440,7 +442,9 @@ pub fn run() {
             today::desktop::today_todo_add,
             today::desktop::today_todo_toggle,
             today::desktop::today_todo_remove,
-            today::desktop::today_search
+            today::desktop::today_search,
+            update_check::check_update,
+            update_check::open_external_url
         ]);
 
     #[cfg(mobile)]
@@ -532,7 +536,9 @@ pub fn run() {
             word::mobile::word_consent,
             word::mobile::word_sync_now,
             word::mobile::word_tts,
-            word::mobile::word_export_markdown
+            word::mobile::word_export_markdown,
+            update_check::check_update,
+            update_check::open_external_url
         ]);
 
     #[cfg(target_os = "android")]

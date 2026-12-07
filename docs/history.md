@@ -248,3 +248,10 @@
 - 落地：新增 `app/src-tauri/src/polish.rs`（`polish.json` 0600、四个预设 + 额外要求 + 预览、固定护栏、1.2s 超时、失败回退原文、默认 `qwen3.8-flash` + 5 个候选/自定义模型 ID）；`mic_session.rs` 在 ASR 最终文本与 `insert_transcript` 之间调用，`mic.result` 增加 `polish { applied, reason, ms }`；手机 `mic-store` / 结果卡显示「已整理 / 原文」；桌面语音页新增「语音整理」折叠区（开关 / 只纠错 / 通顺 / 成稿 / 分条 / 额外要求 / 发送前预览 / 同意 / 模型候选与价格 / 试一句；专有名词自动注入 / 展示说明）；`tauri-mock` 补浏览器 QA 假数据。
 - 边界：手机不加 chip / sheet / 看原文；S2 费用记账后来已做；变量、按应用自动切换、完整测试台仍 P1/S3；终端/密码框/短文本不调用。模型候选默认 `qwen3.8-flash`，价格静态表 2026-12-06 核对，不联网刷新。
 - 证据：`cargo test --lib` 330 passed；`pnpm test` 126 files / 1024 tests 全绿；`typecheck` / `lint` / `build`、`check-docs` / `check-boundaries` 通过；浏览器 QA 实测折叠区开关、同意、保存、额外要求、预览、模型切换、「试一句」与「已保存」。桌面 HUD 已补「正在整理 / 已整理」标签；真实百炼 Key 的延迟/准确率与真机待验。整理用量账本 `polish_usage.json` + 语音页「语音整理」汇总已做（S2），账单对账待补。
+
+## 2026-12-07 · 关于页真实版本 + 检查更新（D162）
+
+- 背景：双端关于页版本号写死 `0.1.0`，与实际 Release tag（v2026.12.06）脱节，也没有任何更新入口。用户拍板只做「检查 + 提示 + 跳转下载」，不做应用内安装与 updater（后者要先补 Apple 签名/公证基建）。
+- 落地：`package-release.sh` 支持 `--tag`（默认当天），把 tag 转 semver 临时写进 `tauri.conf.json`（退出还原），Android versionName/versionCode 由 Tauri CLI 派生；新增 `update_check.rs`（`check_update` 查 GitHub releases/latest 比对 tag、`open_external_url` 只放行 github.com https，桌面 `open` / Android JNI ACTION_VIEW），双端注册；前端 `useAppVersion`（0.1.0 哨兵显示「开发版」）+ `protocol/update.ts` + 双端 `UpdateRows`（检查中/已是最新/有新版/失败可重试，新版给说明摘要与下载按钮）；dev mock 补三个命令。顺手修 `today-store.test.ts` 写死日期跨周必挂的既有问题（pitfalls §26）。
+- 边界：不做后台自动检查/自动下载；手机直连 GitHub 失败只提示重试；同日同 tag 覆盖重发检查不出新版；跨天打包/发布须给两个脚本传同一 `--tag`（release.md §4）。
+- 证据：`cargo test update_check` 7 项；`pnpm test` 129 files / 1035 tests 全绿；typecheck/lint/build、check-docs/check-boundaries 通过。正式包版本显示与真机检查更新待验。

@@ -295,10 +295,11 @@ describe("备忘录与英语角（二级）", () => {
 });
 
 describe("数据与关于（二级）", () => {
-  it("版本、字体与隐私说明都在这一页", () => {
+  it("版本、字体与隐私说明都在这一页", async () => {
     renderSettings("about");
 
-    expect(screen.getByText("Sidekick 0.1.0 · Android")).toBeInTheDocument();
+    // 测试环境没有 Tauri 原生层，getVersion 失败回落「开发版」。
+    expect(await screen.findByText("Sidekick 开发版 · Android")).toBeInTheDocument();
     expect(screen.getByText("HarmonyOS Sans SC（华为，免费商用）")).toBeInTheDocument();
     expect(screen.getByText(/卸载 App 会丢失/)).toBeInTheDocument();
   });

@@ -6,6 +6,7 @@ import { HookSection } from "@/desktop/features/hook/components/hook-section";
 import { describeHookStatus, useHookStore } from "@/desktop/features/hook/hook-store";
 import { AccessibilityCard } from "@/desktop/features/settings/components/accessibility-card";
 import { AutostartRow } from "@/desktop/features/settings/components/autostart-row";
+import { UpdateRows } from "@/desktop/features/settings/components/update-card";
 import {
   DESKTOP_NAV,
   SETTINGS_SECTION_TITLE,
@@ -15,6 +16,7 @@ import { ListActionRow, ListGroup, ListRow } from "@/desktop/shell/list";
 import { PageHeader } from "@/desktop/shell/page-header";
 import { PageBody, PageShell } from "@/desktop/shell/page-shell";
 import type { DesktopConnection } from "@/desktop/use-desktop-connection";
+import { useAppVersion } from "@/shared/lib/app-version";
 import { Button } from "@/shared/ui/button";
 import {
   Dialog,
@@ -77,6 +79,7 @@ function SettingsRoot({
   onSectionChange: (section: SettingsSection) => void;
 }) {
   const hookStatus = useHookStore((state) => state.status);
+  const version = useAppVersion();
 
   const connected = connection.status === "connected";
   const address = connection.info ? `${connection.info.ip}:${connection.info.port}` : null;
@@ -132,7 +135,7 @@ function SettingsRoot({
             icon={<Info aria-hidden="true" className="size-[16px]" strokeWidth={2.2} />}
             iconTone="gray"
             title="关于本机"
-            meta="v0.1.0"
+            meta={version}
             chevron
             onClick={() => onSectionChange("about")}
           />
@@ -183,13 +186,15 @@ function ConnectionSettings({ connection }: { connection: DesktopConnection }) {
 
 function AboutSettings() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const version = useAppVersion();
 
   return (
     <>
       <ListGroup>
-        <ListRow title="版本" meta="0.1.0 · 简约 iOS" />
+        <ListRow title="版本" meta={version} />
         <ListRow title="平台" meta="macOS · 局域网直连" />
         <ListRow title="数据目录" meta="~/.sidekick" mono />
+        <UpdateRows />
       </ListGroup>
 
       <ListGroup title="隐私">

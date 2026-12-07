@@ -11,9 +11,6 @@ import { Toggle } from "./toggle";
 /** 分组卡片：白底、16 圆角、0.5 hairline、无投影、无 1px 描边。 */
 export const CARD_CLASS = "overflow-hidden rounded-2xl border-[0.5px] border-border bg-card";
 
-/** 关于页与首页展示的版本号（与 `about` 页的版本行保持同一个值）。 */
-export const APP_VERSION = "0.1.0";
-
 /** 卡内分隔线：0.5 hairline，左侧留 16 与文字对齐。 */
 export function Hairline() {
   return <div aria-hidden="true" className="ml-4 h-[0.5px] bg-border" />;

@@ -1,12 +1,7 @@
 import { useUiStore } from "@/mobile/ui-store";
-import {
-  APP_VERSION,
-  CARD_CLASS,
-  Hairline,
-  PageIntro,
-  SettingsRow,
-  SettingsSubPage,
-} from "../settings-ui";
+import { useAppVersion } from "@/shared/lib/app-version";
+import { CARD_CLASS, Hairline, PageIntro, SettingsRow, SettingsSubPage } from "../settings-ui";
+import { UpdateRows } from "../update-rows";
 
 /**
  * 数据与关于（二级）：本机数据说明、版本与字体、消息通道（调试）、重置宠物入口。
@@ -14,6 +9,7 @@ import {
 export function AboutSettingsPage() {
   const setView = useUiStore((state) => state.setView);
   const setSettingsRoute = useUiStore((state) => state.setSettingsRoute);
+  const version = useAppVersion();
 
   return (
     <SettingsSubPage
@@ -34,9 +30,10 @@ export function AboutSettingsPage() {
         </section>
 
         <section aria-label="版本" className={CARD_CLASS}>
-          <SettingsRow title="版本" description={`Sidekick ${APP_VERSION} · Android`} />
+          <SettingsRow title="版本" description={`Sidekick ${version} · Android`} />
           <Hairline />
           <SettingsRow title="字体" description="HarmonyOS Sans SC（华为，免费商用）" />
+          <UpdateRows />
         </section>
 
         <section aria-label="调试" className={CARD_CLASS}>
