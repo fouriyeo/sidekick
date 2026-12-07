@@ -15,9 +15,11 @@ vi.mock("@/shared/lib/tauri", () => ({
   normalizeError: (error: unknown) => String(error),
 }));
 
+import { todayKey } from "./day";
 import { useTodayStore } from "./today-store";
 
-const DAY = "2026-12-05";
+// 用真实今天：周点阵按 Date.now() 所在周构建，写死日期跨周就挂（2026-12-07 踩过）。
+const DAY = todayKey();
 
 describe("今天 store", () => {
   beforeEach(() => {
