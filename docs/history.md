@@ -270,3 +270,4 @@
 - 落地：`polish.rs` 新增 `PolishMode::Prompt` 与 PROMPT_TASK（自我纠正只留最终版、合并停顿碎片、保留指令语气）；guard 改为按模式区分：Prompt 长度下限 0.2、技术 token 保护反方向防编造，其他模式不变；前端 polish-panel 选项与提示、voice-settings meta、tauri.ts 类型、dev mock 同步；POLISH.md / voice-polish.md 模式口径同步。
 - 边界：其他模式护栏不变；默认模式仍通顺；手机不改。
 - 证据：cargo test --lib、pnpm test/typecheck/lint、check-docs/check-boundaries 全绿；真机验收同 D163 一并待做。
+- 发版（同日）：v2026.12.09 已发布（APK 16.6MB / DMG 23.8MB，APK 签名 CN=Sidekick）；本机从 Releases 下载 DMG 替换 /Applications/Sidekick.app 并重启（2026.12.9），下载包与本地构建哈希一致（175df251…），`/download/apk` 内嵌包与 release APK 哈希一致（53a306ec…）。启动后 `polish.json` 自动生成（enabled=true + 继承同意），D163 首载播种真机验证通过。桌面仍 ad-hoc 签名，辅助功能需重新授权；默认模式仍通顺，Prompt 待用户自选后真机验收。
