@@ -7,6 +7,8 @@ type SegmentedOption<T extends string> = { value: T; label: string };
 
 /**
  * iOS 26 分段控件：胶囊玻璃轨道 + 白色滑块，滑块在选项之间 spring morph。
+ * 宽度随内容自适应：等分轨道以 max-content 为下限、容器以 max-content 为最小宽，
+ * 任何调用方宽度都不会压溢标签；调用方不传固定宽度（pitfalls §27）。
  * 选中语义用 `aria-pressed`（不是 tab），颜色只做视觉强化。
  */
 export function SegmentedControl<T extends string>({
@@ -28,8 +30,8 @@ export function SegmentedControl<T extends string>({
   return (
     <fieldset
       data-slot="segmented"
-      className={cn("m-0 grid gap-0.5", className)}
-      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      className={cn("m-0 grid min-w-max gap-0.5", className)}
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(max-content, 1fr))` }}
     >
       <legend className="sr-only">{label}</legend>
       {options.map((option) => {

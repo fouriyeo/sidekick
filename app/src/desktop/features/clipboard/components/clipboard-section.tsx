@@ -318,7 +318,6 @@ export function ClipboardSection() {
                 control={
                   <SegmentedControl<string>
                     label="最多保留条数"
-                    className="w-[232px]"
                     value={String(maxItems)}
                     options={CLIPBOARD_MAX_ITEM_OPTIONS.map((count) => ({
                       value: String(count),

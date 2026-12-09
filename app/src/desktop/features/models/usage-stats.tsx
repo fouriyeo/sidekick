@@ -132,7 +132,6 @@ export function UsageStatsPanel() {
           control={
             <SegmentedControl<RangeKey>
               label="统计区间"
-              className="w-[232px]"
               value={range}
               options={RANGE_OPTIONS}
               onChange={setRange}

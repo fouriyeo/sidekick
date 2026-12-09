@@ -107,7 +107,6 @@ export function MemoCalendarPanel({
             { value: "month", label: "月" },
           ]}
           onChange={onViewChange}
-          className="w-[76px]"
         />
         <button
           type="button"

@@ -139,7 +139,6 @@ export function CloudAsrForm() {
           control={
             <SegmentedControl<EndpointPreset | "">
               label="服务区域"
-              className="w-[136px]"
               value={preset}
               options={ENDPOINT_OPTIONS}
               onChange={(next) => {
