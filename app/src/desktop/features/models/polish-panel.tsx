@@ -142,7 +142,6 @@ export function PolishPanel() {
           <span className="text-[15px]">方案</span>
           <SegmentedControl
             label="整理方案"
-            className="w-[250px]"
             value={draft.mode}
             options={MODE_OPTIONS}
             onChange={(mode) => update({ mode })}
