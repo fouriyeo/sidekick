@@ -92,14 +92,14 @@ export function installTauriMock(): void {
   let polishSettings: {
     version: number;
     enabled: boolean;
-    mode: "clean" | "smooth" | "draft" | "bullets" | "custom";
+    mode: "clean" | "smooth" | "draft" | "bullets" | "prompt" | "custom";
     model: string;
     customPrompt: string;
     extraPrompt: string;
     consent: { granted: boolean; at: number };
   } = {
     version: 1,
-    enabled: false,
+    enabled: true,
     mode: "smooth",
     model: "qwen3.8-flash",
     customPrompt: "",
@@ -108,8 +108,14 @@ export function installTauriMock(): void {
   };
 
   function polishSnapshot() {
+    // 与 Rust 一致：无显式同意时继承 ASR 云端同意；无同意按关闭处理。
+    const consent = polishSettings.consent.granted
+      ? polishSettings.consent
+      : cloudConsent
+        ? { granted: true, at: 1 }
+        : polishSettings.consent;
     return {
-      settings: polishSettings,
+      settings: { ...polishSettings, consent, enabled: polishSettings.enabled && consent.granted },
       asrReady: cloudConsent && cloudKeySet,
       hotwords: cloudConfig.vocabulary.slice(0, 30),
       hotwordTotal: cloudConfig.vocabulary.length,
@@ -1371,8 +1377,14 @@ export function installTauriMock(): void {
           version: 1,
           enabled: Boolean(input.enabled),
           mode:
-            (input.mode as "clean" | "smooth" | "draft" | "bullets" | "custom" | undefined) ??
-            "smooth",
+            (input.mode as
+              | "clean"
+              | "smooth"
+              | "draft"
+              | "bullets"
+              | "prompt"
+              | "custom"
+              | undefined) ?? "smooth",
           model: String(input.model ?? "qwen3.8-flash"),
           customPrompt: String(input.customPrompt ?? ""),
           extraPrompt: String(input.extraPrompt ?? ""),

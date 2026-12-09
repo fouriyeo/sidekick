@@ -106,7 +106,7 @@ export type CloudAsrSaveInput = {
   clearKey?: boolean;
 };
 
-export type PolishMode = "clean" | "smooth" | "draft" | "bullets" | "custom";
+export type PolishMode = "clean" | "smooth" | "draft" | "bullets" | "prompt" | "custom";
 
 export type PolishModelInfo = {
   id: string;

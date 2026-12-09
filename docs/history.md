@@ -256,3 +256,17 @@
 - 边界：不做后台自动检查/自动下载；手机直连 GitHub 失败只提示重试；同日同 tag 覆盖重发检查不出新版；跨天打包/发布须给两个脚本传同一 `--tag`（release.md §4）。
 - 证据：`cargo test update_check` 7 项；`pnpm test` 129 files / 1035 tests 全绿；typecheck/lint/build、check-docs/check-boundaries 通过。正式包版本显示与真机检查更新待验。
 - 发版（同日）：v2026.12.07 已发布（APK 16.6MB / DMG 23.8MB，签名 CN=Sidekick）；本机 /Applications/Sidekick.app 已替换为 2026.12.7 并启动，`/download/apk` 内嵌包与 release APK 哈希一致（c6702aec…）。本次桌面为 ad-hoc 签名（钥匙串缺「Sidekick Dev」身份，辅助功能需重新授权；重建跑 scripts/setup-dev-signing.sh）。
+
+## 2026-12-09 · 语音整理默认开启 + 按语义重断句（D163）
+
+- 背景：用户反馈语音输入文本带「停顿句号」（如「之后我们再。讨论一下」），怀疑整理不生效。排查：本机 `~/.sidekick/polish.json` 不存在 → D161 默认关，整理层一次没跑，插入的一直是 ASR 原文；句号来自 ASR `max_sentence_silence_ms=800` 按停顿断句，`input.context` 里写的整理指令是无效通道（D156）。
+- 落地：`polish.rs` 默认 `enabled=true`（含 serde 缺省），首次加载继承 ASR 云端同意并落盘一次（`inherit_consent`），BASE_PROMPT 增加「已有标点不作数、按语义重断句」；dev mock 同步默认开与继承；POLISH.md / voice-polish.md / status.md 同步默认与同意口径。
+- 边界：显式关闭/撤销不被覆盖；超时、护栏、模型候选、手机不改；前端零改动。
+- 证据：`cargo test --lib`、`pnpm test`、typecheck/lint、check-docs/check-boundaries 通过。本机仍为 v2026.12.7 旧包，需重新打包替换才生效；真实 Key 延迟与重断句效果待真机验收。
+
+## 2026-12-09 · 语音整理新增 Prompt 模式（D164）
+
+- 背景：D163 之后用户进一步反馈：口述提示词时常「说到一半用『不是』推翻前面」，期望只留最终版；拍板用独立模式承载，而不是全局放宽护栏。
+- 落地：`polish.rs` 新增 `PolishMode::Prompt` 与 PROMPT_TASK（自我纠正只留最终版、合并停顿碎片、保留指令语气）；guard 改为按模式区分：Prompt 长度下限 0.2、技术 token 保护反方向防编造，其他模式不变；前端 polish-panel 选项与提示、voice-settings meta、tauri.ts 类型、dev mock 同步；POLISH.md / voice-polish.md 模式口径同步。
+- 边界：其他模式护栏不变；默认模式仍通顺；手机不改。
+- 证据：cargo test --lib、pnpm test/typecheck/lint、check-docs/check-boundaries 全绿；真机验收同 D163 一并待做。

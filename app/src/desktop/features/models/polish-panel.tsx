@@ -22,6 +22,7 @@ const MODE_OPTIONS = [
   { value: "smooth", label: "通顺" },
   { value: "draft", label: "成稿" },
   { value: "bullets", label: "分条" },
+  { value: "prompt", label: "Prompt" },
 ] as const;
 
 const MODE_HINTS: Record<(typeof MODE_OPTIONS)[number]["value"], string> = {
@@ -29,6 +30,7 @@ const MODE_HINTS: Record<(typeof MODE_OPTIONS)[number]["value"], string> = {
   smooth: "在原文上轻度润色，读起来自然，不扩写、不总结。",
   draft: "允许分段、分点、书面化，适合直接发出去。",
   bullets: "把口述里的多件事拆成条目，不总结、不删信息。",
+  prompt: "整理成可发给 AI 的指令：自我纠正只留最终版，合并停顿碎片，保留指令语气与技术词。",
 };
 
 const BASE_RULES = [

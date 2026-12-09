@@ -32,9 +32,14 @@ export function VoiceSettings() {
   const configured = useCloudAsrStore((state) => state.status?.configured ?? false);
   const routingMeta = useMicRoutingStore((state) => state.status?.activeSummary.label);
   const polishMeta = polishDraft?.enabled
-    ? { clean: "只纠错", smooth: "通顺", draft: "成稿", bullets: "分条", custom: "自定义" }[
-        polishDraft.mode
-      ]
+    ? {
+        clean: "只纠错",
+        smooth: "通顺",
+        draft: "成稿",
+        bullets: "分条",
+        prompt: "Prompt",
+        custom: "自定义",
+      }[polishDraft.mode]
     : "未开启";
 
   useEffect(() => {
