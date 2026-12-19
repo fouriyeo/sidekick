@@ -271,3 +271,9 @@
 - 边界：其他模式护栏不变；默认模式仍通顺；手机不改。
 - 证据：cargo test --lib、pnpm test/typecheck/lint、check-docs/check-boundaries 全绿；真机验收同 D163 一并待做。
 - 发版（同日）：v2026.12.09 已发布（APK 16.6MB / DMG 23.8MB，APK 签名 CN=Sidekick）；本机从 Releases 下载 DMG 替换 /Applications/Sidekick.app 并重启（2026.12.9），下载包与本地构建哈希一致（175df251…），`/download/apk` 内嵌包与 release APK 哈希一致（53a306ec…）。启动后 `polish.json` 自动生成（enabled=true + 继承同意），D163 首载播种真机验证通过。桌面仍 ad-hoc 签名，辅助功能需重新授权；默认模式仍通顺，Prompt 待用户自选后真机验收。
+
+## 2026-12-19 · 重新打包发布 v2026.12.19（本机替换实测）
+
+- 背景：用户要求拉最新代码、重新打包、装上电脑并启动、发布云端。拉取前本机 `main` 在 `f7ce22f`（v2026.12.06），快进 7 个提交到 `29c917b`；`v2026.12.09` 之后另有两条桌面分段控件修复。核对发现 `/Applications/Sidekick.app` 实际仍是 12-06 23:58 的构建（`Info.plist` 0.1.0，进程自 12-06 23:59 未重启），此前 12-07/12-09 写的「已替换本机」与实机不符；本次以落盘版本和运行进程实测为准。
+- 打包与发布：`scripts/package-release.sh --tag v2026.12.19` 先安卓后桌面，`release/Sidekick-Android.apk` 16.7MB（versionName 2026.12.19 / versionCode 2026012019，CN=Sidekick 签名通过，SHA-256 `b5545e57…`）、`release/Sidekick-macOS.dmg` 23.7MB（SHA-256 `6f99ca37…`）；`scripts/publish-release.sh --tag v2026.12.19` 创建 GitHub Release 并上传两资产，云端回下载哈希与本地一致。
+- 本机安装与验收：退出旧进程后备份旧 App 到 `/tmp`，将 DMG 内 App 装入 `/Applications/Sidekick.app`；落盘 `CFBundleShortVersionString` / `CFBundleVersion` 均为 `2026.12.19`，`Sidekick Dev` 签名校验通过，17:59:50 正常启动（PID 20794），47810 监听、`/` 与 `/download/apk` 均 200，内嵌 APK 与 release APK 逐字节一致。自动化门：Vitest 130 文件 / 1038 用例、`cargo test --lib` 340 项、typecheck/lint/build、check-docs/check-boundaries 通过；`cargo fmt --check` 仍有既有文件格式差异（本次未改 Rust）。

@@ -2,7 +2,7 @@
 doc: engineering/release
 title: 发版 runbook（打包 / 签名 / 发布 / 回滚）
 status: active
-updated: 2026-12-07
+updated: 2026-12-19
 load: on-demand
 owner: engineering
 ---
@@ -105,6 +105,8 @@ scripts/publish-release.sh             # 正式发布
 | 桌面内嵌包与本地一致 | `shasum -a 256 release/Sidekick-Android.apk`，再在桌面 `/download/apk` 下载同一份比对 | 哈希一致（说明 DMG 不是旧包） |
 | 落地页 | 手机浏览器扫码打开桌面地址 | 能下载 APK；企业网见 [pitfalls §3](./pitfalls.md#3-android-真机与权限) |
 | 覆盖安装 | `adb install -r release/Sidekick-Android.apk` | 与上一版同一 keystore 时直接升级成功 |
+
+本机替换后别只看构建日志：核对 `/Applications/Sidekick.app/Contents/Info.plist` 的 `CFBundleShortVersionString` 是否等于本次 tag，并确认运行中 `desktop` 进程的启动时间晚于替换时间（或 PID 已变化）；旧进程不重启仍会继续跑旧包。必要时再查 47810 的 `/download/apk` 与 `release/Sidekick-Android.apk` 哈希一致（2026-12-19 发现文档曾记已替换、机器实际仍是 12-06 构建，补此核对）。
 
 发版前的通用回归见 [quality.md](./quality.md) §8 与 §10 发布门；发版后把结果补进 [history.md](../history.md)。
 
