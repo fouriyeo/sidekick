@@ -278,3 +278,10 @@
 - 打包与发布：`scripts/package-release.sh --tag v2026.12.19` 先安卓后桌面，`release/Sidekick-Android.apk` 16.7MB（versionName 2026.12.19 / versionCode 2026012019，CN=Sidekick 签名通过，SHA-256 `b5545e57…`）、`release/Sidekick-macOS.dmg` 23.7MB（SHA-256 `6f99ca37…`）；`scripts/publish-release.sh --tag v2026.12.19` 创建 GitHub Release 并上传两资产，云端回下载哈希与本地一致。
 - 本机安装与验收：退出旧进程后备份旧 App 到 `/tmp`，将 DMG 内 App 装入 `/Applications/Sidekick.app`；落盘 `CFBundleShortVersionString` / `CFBundleVersion` 均为 `2026.12.19`，`Sidekick Dev` 签名校验通过，17:59:50 正常启动（PID 20794），47810 监听、`/` 与 `/download/apk` 均 200，内嵌 APK 与 release APK 逐字节一致。自动化门：Vitest 130 文件 / 1038 用例、`cargo test --lib` 340 项、typecheck/lint/build、check-docs/check-boundaries 通过；`cargo fmt --check` 仍有既有文件格式差异（本次未改 Rust）。
 - 手机端（RMX3370 / Android 13 / 无线 adb）：`adb pair` 配对后连上 `192.168.3.24:40041`；原装 v2026.12.06（versionName 0.1.0 / versionCode 1000）的证书与新 release 包同为 `CN=Sidekick`（SHA-256 `c25b5c04…`），`adb install -r` 覆盖成功保留数据；安装后 versionName `2026.12.19` / versionCode `2026012019`，拉回的 APK 与 release 包哈希逐字节一致（`b5545e57…`），启动后 MainActivity 在前台、进程存活。旧版没有应用内更新入口，本次为手动下载包经无线 adb 安装；v2026.12.07+ 起可在「设置 → 数据与关于 → 检查更新」下载新版。
+
+## 2026-12-19 · 语音日记立项；技术团队评审并要求重写 Gate 0（D165）
+
+- 背景：用户提出全天录音 + 语音转文字 + 去空文本 + 云端 LLM + 声纹分离；两轮讨论拍板保留完整环境音、自动认“我”为 P0、批处理+手动生成、不录通话/系统音频，并要求启动智能体团队推进到需要用户为止。
+- 评审：Technical Review Team（架构/安全/验收）独立静态评审原 Gate 0 草案；结论是方向对但现稿不可判定：3h 只能做 pilot；缺预注册、标签/样本量/CI、生产同链路、唯一采集所有者、UploadWindow、加密/删除与 p 分层指标（TPR 85%+FPR 5% 时需 p≥34.6% 才有 Precision 90%）；S1 需按用户确认的全天时长验收（评审建议 14–16h 级）并前移安全基线，S2 拆影子/可见，G1 锁定集另设。未运行任何真机/云端/LLM/加密/故障注入测试。
+- 落盘：新增 `docs/prd/voice-diary/{INDEX,PRD,GATE0,ACCEPTANCE}.md` 与 `docs/engineering/voice-diary.md`；索引、scope、engineering 规范、status 与 D165 同步（旧“无后台/无落盘”限定为原语音输入链路）。当前无生产代码、无功能实现。
+- 阻塞：Gate 0 预注册待用户确认/提供：语料与同意、云边界/发布口径、p 分层门槛与人工确认预算、30 天留存/Opus 有损/16h/仅手机/抢占规则、真机 spike 安排；见 [GATE0 §5](./prd/voice-diary/GATE0.md)。

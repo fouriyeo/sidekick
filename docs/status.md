@@ -1,6 +1,6 @@
 # 项目状态
 
-最后更新：2026-12-07
+最后更新：2026-12-19
 
 > 当前快照（能跑什么 / 待验收 / 技术债 / 下一步）。逐日变更见 [history.md](./history.md)，关键取舍见 [decisions.md](./decisions.md)，回归测试见 [engineering/quality.md](./engineering/quality.md#8)。
 
@@ -84,6 +84,7 @@
 
 ### P1
 
+- 语音日记（Gate 0，未实现）：用户已拍板全量环境音、自动认“我”为 P0、批量/手动生成、不录通话/系统音频；Technical Review Team 评审后需重写 Gate 0 预注册（3h 只做 pilot、p 分层指标、生产同链路、唯一采集所有者、加密/删除前移）。当前阻塞：语料/同意、云边界、阈值口径、保留期等用户输入。见 [prd/voice-diary/INDEX.md](./prd/voice-diary/INDEX.md) · [D165](./decisions.md)。
 - 手机回答 AI 提问（answer 回传 + hook 结果注入）、文本消息。
 - 键盘遥控录音（D132/D133）：代码已完成，补真机与真窗口验收矩阵；裸修饰键若被发现还需要「输入监控」授权，补授权引导。**后台待命（D145）已落地**：手机前台开待命后，切后台/锁屏仍可由电脑快捷键开麦；真机切后台+锁屏 + 模拟 `mic.remote` 已通（音频电平非零；60s 599 帧/1.93MB 自动 timeout；通知停止 marker 回 `release`）；真实热键 F8 临时绑定切后台已触发「正在录音」；同协议探针完成桌面转写/插入（5s/84 tokens，剪贴板有文本）；右 Command 已用合成 flagsChanged 验证；通知按钮实点与 OEM 白名单待验。
 - 配对与鉴权（D147）：首次扫码配对 + 长期 token + 挑战应答已实现；待补 QR 真机扫码、撤销设备 UI、TLS/信道加密。

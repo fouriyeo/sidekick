@@ -2,7 +2,7 @@
 doc: engineering/INDEX
 title: 工程方案分支索引
 status: active
-updated: 2026-11-15
+updated: 2026-12-19
 load: on-demand
 children:
   - pitfalls.md
@@ -27,6 +27,7 @@ children:
   - voice-polish.md
   - background-recording.md
   - pairing-auth.md
+  - voice-diary.md
 ---
 
 # 工程方案分支
@@ -51,6 +52,7 @@ children:
 | 做 AI 联动：DSH 脚本注入、Rust 桥、四态协议 | [dsh-hook.md](./dsh-hook.md) | M |
 | 做 Token 用量看板、读 DSH 账本、模型价格 | [token-usage-pricing.md](./token-usage-pricing.md) | L |
 | 做语音备忘录：录音、分段转写、LLM 归类、镜像 | [memo-pipeline.md](./memo-pipeline.md) | M |
+| 做语音日记（Gate 0 预注册中，未实现） | [voice-diary.md](./voice-diary.md) | L |
 | 做英语角：词库、AI 解释/造句、双端同步、用量 | [english-corner.md](./english-corner.md) | M |
 | 做今天首页：日记/待办本地库、⌘K 聚合、隐私、侧栏 AI | [today.md](./today.md) | M |
 | 改电脑端界面（Liquid Glass 结构 / 导航 / 列表 / 文案红线） | [desktop-ios-ui.md](./desktop-ios-ui.md) | S |

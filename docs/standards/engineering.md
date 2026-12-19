@@ -2,7 +2,7 @@
 doc: standards/engineering
 title: 工程规范与平台边界
 status: active
-updated: 2026-11-05
+updated: 2026-12-19
 load: on-demand
 ---
 
@@ -84,6 +84,8 @@ app/src/
 
 ## 5. 音频边界（P0）
 
+> 本节 P0 指原外设麦克风 / 语音输入 / 语音备忘录链路；**语音日记**是独立链路（D165），完整环境音只在本机加密落盘，不继承“无后台录音 / 无原始音频落盘”。其边界见 [voice-diary PRD](../prd/voice-diary/PRD.md) 与 [技术方案](../engineering/voice-diary.md)。
+
 - 采集：手机端；格式、编码、分片见 [audio-pipeline.md](../engineering/audio-pipeline.md)。
 - 传输：Rust WS 二进制帧；不广播音频；按 session 路由。
 - 转写：桌面本机；默认不上传云端。
@@ -115,7 +117,7 @@ app/src/
 - [ ] `pnpm typecheck && pnpm lint && pnpm test && pnpm build` 全绿。
 - [ ] 真机验证：Realme 竖屏、16:9 与 20:9 各一遍。
 - [ ] 无障碍：减少动效、对比度、标签。
-- [ ] 隐私：无音频落盘、无全文日志、录音指示可见。
+- [ ] 隐私：原语音输入链路无音频落盘；语音日记按独立 AC（加密落盘、全文不入日志、录音指示可见）。
 - [ ] 性能：60fps、延迟预算达标。
 - [ ] 文档：协议/架构/索引同步；`node scripts/check-docs.mjs` 通过。
 

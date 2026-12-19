@@ -934,3 +934,11 @@
 - 边界：手机、1.2s 超时、模型候选不改；D163 的默认开启与同意继承不变；内容本身的否定（「这个方案不行」）不算自我纠正。
 - 代价：Prompt 模式下「模型误删关键数字」的机检兜底减弱为提示词约束（防编造仍在）；其他模式的用户要自我纠正需手动切模式。
 - 证据：Rust 新增 `prompt_mode_keeps_only_final_correction`（Prompt 放过删被推翻数字、通顺拦下、编造与整段总结拦下）；前端模式选项/提示/meta、类型与 dev mock 同步；POLISH.md / voice-polish.md 模式口径同步；cargo test --lib、pnpm test/typecheck/lint、check-docs/boundaries 全绿。
+
+## D165 · 语音日记立项：全量环境音 + 必须自动认“我”，Gate 0 先预注册（2026-12-19）｜生效（产品边界；Gate 0 未过）
+
+- 决策：新增独立 `voice-diary`「语音日记（全天记录）」链路，不复用语音输入/语音备忘录的隐私与数据语义。用户拍板四条：①保留完整环境音（VAD 只选送转写的语音窗口，不再决定是否录；完整音频只在本机）；②自动认“我”是 P0 必须项，最终必须区分我/他人，匿名 A/B 只能作中间产物；③接受充电+Wi‑Fi 批处理，同时保留手动「生成今天的日记」；④不录通话/系统内放，手机外放被麦克风拾到的声仍算环境音。P0 五个模块、规则与未决项见 [voice-diary PRD](./prd/voice-diary/PRD.md)。
+- 评审与门禁：Technical Review Team（架构/安全/验收）2026-12-19 一致认为原草案 Gate 0 不可判定——3 小时素材只能做 pilot，不能证明 P/R；需要预注册主条件/分层/样本量/CI/标签/停线、生产同链路（AudioRecord→Opus→VAD→ASR→本地 embedding），并在 S1 后加 VD-G1 锁定集；S1 前移加密/备份排除/删除血缘/UploadWindow/唯一采集所有权（S1 时长口径待用户确认，评审建议按 14–16h 级）；S2 拆影子与可见。指标存在 p 依赖：TPR=85%、FPR=5% 时需机主发言占比 p≥34.6% 才可能 Precision≥90%，必须按 p 分层并另设“可引用”严门槛。全部进入 [GATE0](./prd/voice-diary/GATE0.md) 与 [ACCEPTANCE](./prd/voice-diary/ACCEPTANCE.md)；**未执行任何真机/云端/LLM/加密测试**。
+- 边界：`scope.md` 的“无后台录音/无原始音频落盘”等旧红线仍只管原语音输入/麦克风链路；语音日记不继承，但也不得反向放宽原链路。P0 不做桌面原始音频镜像/云备份；如未来要镜像或云声纹检索，另过安全评审与用户同意。采集与上传生产代码在 VD-G0 预注册/用户阻塞项确认前不写。
+- 代价/未知：完整环境音 + 强制自动认我带来隐私、耗电、存储、OEM 保活、跨块一致性和声纹准确率风险；上轮 1:1 声纹门控在手机远场失败，这轮必须用真实锁定集证明，不达标就停（不降阈值、不换匿名、不偷换成近场/云声纹需求）。待用户确认：语料/同意、云边界/发布法域、p 分层门槛与人工确认预算、30 天/Opus/16h/仅手机/抢占规则等（GATE0 §5）。
+- 证据：Technical Review Team 三份独立评审（消息于 2026-12-19；仅静态查证与算术，未执行测试）；[voice-diary PRD/INDEX/GATE0/ACCEPTANCE](./prd/voice-diary/INDEX.md) 与 [engineering/voice-diary.md](./engineering/voice-diary.md) 已落盘；`node scripts/check-docs.mjs` 通过（本次文档检查）。
