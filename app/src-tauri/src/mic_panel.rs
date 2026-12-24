@@ -61,22 +61,24 @@ fn panel_origin(visible: ScreenRect, width: f64, height: f64, top_gap: f64) -> (
 
 #[cfg(target_os = "macos")]
 mod imp {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Mutex;
     use std::time::Duration;
 
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{
-        NSColor, NSEvent, NSPanel, NSScreen, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
+        NSColor, NSEvent, NSPanel, NSScreen, NSView, NSWindowCollectionBehavior,
+        NSWindowOcclusionState, NSWindowStyleMask,
     };
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use objc2_web_kit::{WKWebView, WKWebViewConfiguration};
     use serde_json::json;
     use tauri::AppHandle;
 
-    use super::{ScreenRect, panel_origin, pick_screen_index};
+    use super::{panel_origin, pick_screen_index, ScreenRect};
 
     /// 窗口按**最大宽度**固定，胶囊在 200–460 之间自己撑开（透明背景，撑开是纯 CSS 过渡）。
     /// 窗口宽度就等于胶囊上限，不再额外留透明边。
@@ -94,6 +96,42 @@ mod imp {
         Show { generation: u64 },
         Retry,
         Level,
+    }
+
+    /// 最近一次要显示的内容；窗口重建后用它把状态补回新的 WebView。
+    #[derive(Clone, Default)]
+    struct HudState {
+        state: String,
+        text: String,
+        chip: String,
+        confirmed: String,
+        tentative: String,
+        level: f32,
+    }
+
+    static HUD_STATE: Mutex<HudState> = Mutex::new(HudState {
+        state: String::new(),
+        text: String::new(),
+        chip: String::new(),
+        confirmed: String::new(),
+        tentative: String::new(),
+        level: 0.0,
+    });
+
+    /// 顶部胶囊被 WindowServer 判定为「被遮挡」时，`isVisible()` 仍为 true，
+    /// `orderFrontRegardless()` 也叫不回来（长期睡眠唤醒/显示器重配后的旧 NSPanel
+    /// 会进入这个状态）。只有重建窗口才能恢复，所以显示后要核对 occlusionState。
+    fn needs_rebuild(is_visible: bool, occlusion_visible: bool) -> bool {
+        is_visible && !occlusion_visible
+    }
+
+    fn occluded_but_visible(panel: &NSPanel) -> bool {
+        needs_rebuild(
+            panel.isVisible(),
+            panel
+                .occlusionState()
+                .contains(NSWindowOcclusionState::Visible),
+        )
     }
 
     /// 设计稿 A（胶囊）：与手机端 `voice-waveform.tsx` 同一套逻辑——
@@ -317,6 +355,8 @@ mod imp {
     thread_local! {
         static PANEL: RefCell<Option<Retained<NSPanel>>> = const { RefCell::new(None) };
         static VIEW: RefCell<Option<Retained<WKWebView>>> = const { RefCell::new(None) };
+        /// 已经为本代状态重建过窗口的代号，避免对同一个遮挡态反复重建。
+        static HEALED_GEN: Cell<u64> = const { Cell::new(0) };
     }
 
     fn build(mtm: MainThreadMarker) -> (Retained<NSPanel>, Retained<WKWebView>) {
@@ -408,6 +448,10 @@ mod imp {
 
     fn run(app: &AppHandle, mode: RunMode, js: String) {
         let app = app.clone();
+        let show_generation = match &mode {
+            RunMode::Show { generation } => Some(*generation),
+            RunMode::Retry | RunMode::Level => None,
+        };
         let _ = app.clone().run_on_main_thread(move || {
             let Some(mtm) = MainThreadMarker::new() else {
                 return;
@@ -459,12 +503,113 @@ mod imp {
                     }
                 });
             });
+            if let Some(generation) = show_generation {
+                verify_visibility(&app, generation);
+            }
+        });
+    }
+
+    fn with_hud_state<R>(f: impl FnOnce(&mut HudState) -> R) -> R {
+        let mut guard = HUD_STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        f(&mut guard)
+    }
+
+    /// 把最近一次状态合成一次 JS 调用，用来给重建后的新 WebView 补内容。
+    fn replay_js_for(state: &HudState) -> String {
+        format!(
+            "window.hud && (window.hud.status({}, {}, {}), window.hud.text({}, {}), window.hud.level({:.3}))",
+            json!(state.state),
+            json!(state.text),
+            json!(state.chip),
+            json!(state.confirmed),
+            json!(state.tentative),
+            state.level
+        )
+    }
+
+    fn replay_js() -> String {
+        let state = HUD_STATE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        replay_js_for(&state)
+    }
+
+    /// 显示后等窗口状态落定，核对 WindowServer 是否真的让它上屏。
+    /// `isVisible()` 为 true 但 `occlusionState` 不含 Visible 时，重建窗口并补上最近状态；
+    /// 同一代状态只重建一次，避免真被别的窗口/锁屏遮挡时反复重建。
+    fn verify_visibility(app: &AppHandle, generation: u64) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let main_app = app.clone();
+            let _ = app.run_on_main_thread(move || {
+                let Some(mtm) = MainThreadMarker::new() else {
+                    return;
+                };
+                if GENERATION.load(Ordering::SeqCst) != generation
+                    || HEALED_GEN.with(|g| g.get()) == generation
+                {
+                    return;
+                }
+                let occluded = PANEL.with(|slot| {
+                    slot.borrow()
+                        .as_ref()
+                        .is_some_and(|panel| occluded_but_visible(panel))
+                });
+                if !occluded {
+                    return;
+                }
+                HEALED_GEN.with(|g| g.set(generation));
+                PANEL.with(|slot| {
+                    if let Some(old) = slot.borrow_mut().take() {
+                        old.orderOut(None);
+                    }
+                });
+                let (panel, view) = build(mtm);
+                place(&panel, mtm);
+                VIEW.with(|v| *v.borrow_mut() = Some(view));
+                PANEL.with(|slot| *slot.borrow_mut() = Some(panel));
+                // 新 WebView 的 loadHTMLString 是异步的，页面未必马上有 window.hud；
+                // 多次补发，每次都读最新状态（期间可能有新的 partial / 电平）。
+                tauri::async_runtime::spawn(async move {
+                    for wait_ms in [60u64, 120, 180, 300, 450] {
+                        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                        let js = replay_js();
+                        let _ = main_app.run_on_main_thread(move || {
+                            VIEW.with(|v| {
+                                if let Some(view) = v.borrow().as_ref() {
+                                    unsafe {
+                                        view.evaluateJavaScript_completionHandler(
+                                            &NSString::from_str(&js),
+                                            None,
+                                        );
+                                    }
+                                }
+                            });
+                        });
+                    }
+                });
+            });
         });
     }
 
     /// 显示一条单行状态。`state`: `listening` / `wait` / `error` / `success`。
     /// `chip` 只在 `success` 且已有转写文字时显示（「已输入」/「已复制」）。
     pub fn show_status(app: &AppHandle, state: &str, text: &str, chip: &str) {
+        with_hud_state(|s| {
+            s.state = state.to_string();
+            s.text = text.to_string();
+            s.chip = chip.to_string();
+            // 与 HTML 里的 status() 保持一致：录音开始 / 报错清掉上一轮文字。
+            if state == "listening" || state == "error" {
+                s.confirmed.clear();
+                s.tentative.clear();
+                s.level = 0.0;
+            }
+        });
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         let js = format!(
             "window.hud && window.hud.status({}, {}, {})",
@@ -495,6 +640,10 @@ mod imp {
     /// 走 `RunMode::Level`：只更新已可见的窗口，不自增 generation——否则每条 partial
     /// 都会把收尾定时器撞掉。面板没显示时直接丢弃（手机自己录音的场景）。
     pub fn set_text(app: &AppHandle, confirmed: &str, tentative: &str) {
+        with_hud_state(|s| {
+            s.confirmed = confirmed.to_string();
+            s.tentative = tentative.to_string();
+        });
         run(
             app,
             RunMode::Level,
@@ -514,6 +663,7 @@ mod imp {
     /// 把真实电平（0–1）推给 HTML 里的波形（不重新定位，避免录音期间随鼠标跳屏）。
     pub fn set_level(app: &AppHandle, level: f32) {
         let level = level.clamp(0.0, 1.0);
+        with_hud_state(|s| s.level = level);
         run(
             app,
             RunMode::Level,
@@ -544,6 +694,37 @@ mod imp {
             }
             hide_now(&app);
         });
+    }
+
+    #[cfg(test)]
+    mod heal_tests {
+        use super::{needs_rebuild, replay_js_for, HudState};
+
+        #[test]
+        fn rebuilds_only_when_visible_but_occluded() {
+            // 旧窗口：isVisible() 仍为 true，但 WindowServer 判定完全被遮挡。
+            assert!(needs_rebuild(true, false));
+            // 正常显示 / 尚未显示都不重建。
+            assert!(!needs_rebuild(true, true));
+            assert!(!needs_rebuild(false, false));
+            assert!(!needs_rebuild(false, true));
+        }
+
+        #[test]
+        fn replay_restores_status_text_and_level() {
+            let state = HudState {
+                state: "listening".into(),
+                text: "正在听".into(),
+                chip: String::new(),
+                confirmed: "已定稿".into(),
+                tentative: "还在改".into(),
+                level: 0.75,
+            };
+            let js = replay_js_for(&state);
+            assert!(js.contains("window.hud.status(\"listening\", \"正在听\", \"\")"));
+            assert!(js.contains("window.hud.text(\"已定稿\", \"还在改\")"));
+            assert!(js.contains("window.hud.level(0.750)"));
+        }
     }
 }
 

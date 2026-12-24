@@ -299,3 +299,9 @@ owner: engineering
 - 症状：语音整理加第五个方案 Prompt 后，选中滑块和标签冲出灰色轨道右缘，轨道看起来只包得住前四个选项。
 - 原因：调用方给 `SegmentedControl` 传了 `w-[250px]`（四选项时代的宽度）；组件是 `repeat(n, minmax(0,1fr))` 等分网格 + `text-nowrap`，宽度写死后每格被压到约 47px，装不下更宽的拉丁标签，内容溢出格子。
 - 正确做法：宽度保证放在组件里——等分网格用 `minmax(max-content, 1fr)`（格子不低于自身标签宽）、容器加 `min-w-max`（不低于全部标签之和），调用方传任何宽度都压不溢；调用方一律不传固定宽度，加选项只改 options 数组。组件单测钉死这两条 sizing 契约。
+
+## 28. 顶部胶囊「没有小弹窗」：旧 NSPanel 被 WindowServer 判为 occluded（2026-12-24）
+
+- 症状：语音输入正常（剪贴板有字、自动粘贴也成功），但屏幕顶部不再出现胶囊提示。进程里 HUD 窗口还在：`CGWindowListCopyWindowInfo` 能看到 460×40、layer 1000、位置正确，但 `kCGWindowIsOnscreen=false`；重启 App 才恢复。同一台机器上新建同配置的 `NSPanel`（含 WKWebView 玻璃/透明、`screenSaver` 层级、`CanJoinAllSpaces`）立刻 `occlusionVisible=true`、`cgOnscreen=true`，排除层级或系统遮挡。
+- 原因：长期运行、复用同一个 NSPanel 跨过睡眠唤醒/显示器重配后，macOS 会把它摘出可见集合，但 `NSWindow.isVisible` 仍返回 true，`orderFrontRegardless()` 不报错却无效。WebKit 日志直接给出证据：`PageClientImpl isViewVisible(): viewWindow …, window visible 1, view hidden 0, window occluded 1`。原代码显示分支只看 `panel.isVisible()`，于是永远不重建，只对 occluded 的旧窗口反复 orderFront。注意 `isVisible()` 不能替代 `occlusionState`。
+- 正确做法：`show_status` 后延迟约 300ms 在主线程核对 `panel.occlusionState().contains(NSWindowOcclusionState::Visible)`；若「可见却 occluded」，把旧 panel `orderOut` 丢弃，重建 NSPanel + WKWebView，并用保存的最近 `HudState`（status / 文字 / 电平）在新 WebView 上多次补发（`loadHTMLString` 异步，一次补发可能撞上 `window.hud` 尚未定义）。每个 generation 只重建一次，避免真被锁屏或别的窗口遮挡时死循环。验证：`log show --predicate 'processID == <pid> AND eventMessage CONTAINS "isViewVisible(): viewWindow"'` 不再出现 `window visible 1 … window occluded 1`，或按快捷键时用 `CGWindowListCopyWindowInfo` 看 `onscreen=true`。
