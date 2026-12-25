@@ -201,7 +201,7 @@ export function useMemoRecorder(options: UseMemoRecorderOptions = {}) {
   const start = useCallback(async () => {
     if (phaseRef.current !== "idle") return;
     if (alwaysOnBusyNow()) {
-      callbacksRef.current.onError?.("全天录音进行中，请先结束全天录音再录备忘录。");
+      callbacksRef.current.onError?.("连续记录进行中，请先结束连续记录再说一段。");
       return;
     }
     setPhaseSafe("starting");

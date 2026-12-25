@@ -20,7 +20,7 @@ const TYPES: ReadonlyArray<{ value: MemoType; label: string }> = [
 ];
 
 /**
- * 备忘录详情：标题/类型可改，其余只读；播放走 Tauri asset 协议。
+ * 日记记录详情（原语音备忘录）：标题/类型可改，其余只读；播放走 Tauri asset 协议。
  * 删除是墓碑，桌面镜像同步删除；音频可单独清理。
  */
 export function MemoDetailPage({ id, onBack }: { id: string; onBack: () => void }) {
@@ -85,8 +85,8 @@ export function MemoDetailPage({ id, onBack }: { id: string; onBack: () => void 
   const audioSrc = current?.audioPath ? convertFileSrc(current.audioPath) : null;
 
   return (
-    <MobilePage aria-label="备忘录详情">
-      <PageHeader title="备忘详情" onBack={onBack} backLabel="返回备忘录" />
+    <MobilePage aria-label="日记记录详情">
+      <PageHeader title="记录详情" onBack={onBack} backLabel="返回日记" />
       <PageScroll className="px-4 pt-0 pb-[calc(env(safe-area-inset-bottom)+28px)]">
         {!current && (
           <div className="mt-16 flex items-center justify-center gap-2 text-[13px] text-muted-foreground">
@@ -108,7 +108,7 @@ export function MemoDetailPage({ id, onBack }: { id: string; onBack: () => void 
               aria-label="标题"
               className="mt-2 w-full border-0 bg-transparent px-1 text-[22px] leading-[28px] font-semibold text-foreground outline-none placeholder:text-muted-foreground"
               value={title}
-              placeholder="未命名备忘"
+              placeholder="未命名记录"
               onChange={(event) => setTitle(event.target.value)}
               onBlur={() => void commitTitle()}
               onKeyDown={(event) => {
@@ -291,7 +291,7 @@ export function MemoDetailPage({ id, onBack }: { id: string; onBack: () => void 
                     .catch((error: unknown) => toast.error(normalizeError(error)));
                 }}
               >
-                <span>{confirmDelete ? "再点一次删除这条备忘" : "删除这条备忘"}</span>
+                <span>{confirmDelete ? "再点一次删除这条记录" : "删除这条记录"}</span>
                 <Trash2 aria-hidden="true" className="size-4" />
               </button>
             </section>

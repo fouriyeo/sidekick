@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { AudioLines, BookOpen, Gauge, NotebookPen, RadioTower, Settings } from "lucide-react";
+import { BookOpen, Gauge, NotebookPen, RadioTower, Settings } from "lucide-react";
 import { useEffect } from "react";
 import { useConnectionStore } from "@/mobile/features/connect/connection-store";
 import { useConnectionView } from "@/mobile/features/connect/connection-view";
@@ -33,7 +33,7 @@ function todayNumbers(stats: TokenUsageStats | null): { cost: string; tokens: st
 
 /**
  * 宠物页顶部 44 条（v17）：左侧 gear（→ 设置）+ 连接状态信号塔图标（→ 连接页），
- * 右侧今日用量数字（→ 用量页）+ 备忘录（→ 备忘录）+ 英语角（→ 生词本）。
+ * 右侧今日用量数字（→ 用量页）+ 日记（→ 日记页；说一段与连续记录都在里面）+ 英语角（→ 生词本）。
  * 聊天入口移到设置「消息通道」，不再占顶栏热区。
  *
  * 连接状态不再是主要信息：连上时只显示 20 的信号塔图标（不写「已连接 · 局域网」），
@@ -92,11 +92,11 @@ export function PetTopBar() {
       <div className="flex shrink-0 items-center gap-0.5">
         <button
           type="button"
-          aria-label="全天录音"
+          aria-label="日记"
           className={cn(HIT_CLASS, "size-11")}
-          onClick={() => setView("always-on")}
+          onClick={() => setView("diary")}
         >
-          <AudioLines aria-hidden="true" className={ICON_CLASS} strokeWidth={1.6} />
+          <NotebookPen aria-hidden="true" className={ICON_CLASS} strokeWidth={1.6} />
         </button>
 
         <button
@@ -116,15 +116,6 @@ export function PetTopBar() {
           ) : (
             <Gauge aria-hidden="true" className={ICON_CLASS} strokeWidth={1.6} />
           )}
-        </button>
-
-        <button
-          type="button"
-          aria-label="备忘录"
-          className={cn(HIT_CLASS, "size-11")}
-          onClick={() => setView("memo")}
-        >
-          <NotebookPen aria-hidden="true" className={ICON_CLASS} strokeWidth={1.6} />
         </button>
 
         <button

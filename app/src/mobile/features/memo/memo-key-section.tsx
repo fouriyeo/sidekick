@@ -12,9 +12,9 @@ function Hairline() {
 }
 
 /**
- * 百炼 Key 面板（设置 › 备忘录与英语角 › 百炼 Key 三级页的内容）。
+ * 百炼 Key 面板（设置 › 日记与英语角 › 百炼 Key 三级页的内容）。
  *
- * 备忘录整理与英语角解释共用这一把 Key。来源有两条：电脑生成 6 位码后手机输入（推荐），
+ * 日记整理（说一段）与英语角解释共用这一把 Key。来源有两条：电脑生成 6 位码后手机输入（推荐），
  * 或直接粘贴。配对结果由 `MobileApp` 统一接 `memo.pair.result`，这里只负责发请求与展示状态。
  */
 export function MemoKeyPanel() {
@@ -85,7 +85,7 @@ export function MemoKeyPanel() {
               {key?.hasKey ? "已配置" : "未配置"}
             </span>
             <span className="mt-1 block truncate text-[13px] leading-[19px] text-muted-foreground">
-              {key?.hasKey ? (key.keyMasked ?? "") : "还没有 Key，备忘录和英语角用不了"}
+              {key?.hasKey ? (key.keyMasked ?? "") : "还没有 Key，日记和英语角用不了"}
             </span>
           </span>
           {key?.hasKey && (

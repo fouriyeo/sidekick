@@ -104,7 +104,7 @@ describe("设置首页（一级）", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "设置" })).toBeInTheDocument();
     expect(screen.getByText("只影响这台手机")).toBeInTheDocument();
-    for (const name of ["连接电脑", "宠物页", "语音与麦克风", "备忘录与英语角", "数据与关于"]) {
+    for (const name of ["连接电脑", "宠物页", "语音与麦克风", "日记与英语角", "数据与关于"]) {
       expect(screen.getByRole("button", { name: new RegExp(name) })).toBeInTheDocument();
     }
     expect(screen.getByRole("group", { name: "外观" })).toBeInTheDocument();
@@ -258,11 +258,11 @@ describe("语音与麦克风（二级）", () => {
   });
 });
 
-describe("备忘录与英语角（二级）", () => {
+describe("日记与英语角（二级）", () => {
   it("没有百炼 Key：行里写出原因，点进三级页配对或粘贴", () => {
     renderSettings("memo-words");
 
-    expect(screen.getByText("还没有配置，备忘录和英语角用不了")).toBeInTheDocument();
+    expect(screen.getByText("还没有配置，日记和英语角用不了")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /百炼 Key/ }));
     expect(useUiStore.getState().settingsRoute).toBe("bailian-key");
     expect(screen.getByLabelText("6 位配对码")).toBeInTheDocument();

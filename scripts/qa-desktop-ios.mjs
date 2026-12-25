@@ -23,11 +23,11 @@ const BASE = process.env.SIDEKICK_QA_BASE ?? "http://127.0.0.1:1420";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const noShots = process.argv.includes("--no-shots");
 
-/** 一级页（显式列出；侧栏上半 剪贴板/备忘录/用量/语音/英语角，设置固定在底部；D129 删概览）。 */
+/** 一级页（显式列出；侧栏上半 剪贴板/日记/用量/语音/英语角，设置固定在底部；D167 备忘录→日记）。 */
 const PRIMARY_PAGES = [
   { name: "today", view: "today", label: "今天" },
   { name: "clipboard", view: "content", label: "剪贴板" },
-  { name: "memo", view: "memo", label: "备忘录" },
+  { name: "diary", view: "memo", label: "日记" },
   { name: "usage", view: "usage", label: "用量" },
   { name: "voice", view: "voice", label: "语音" },
   { name: "words", view: "words", label: "英语角" },

@@ -37,7 +37,7 @@ export function SettingsRootPage() {
   const version = useAppVersion();
 
   const showChecklist = firstUseHydrated && !firstUseDismissed;
-  // 读不到 Key 状态（还没读完或失败）按「未配置」处理，与备忘录页的口径一致。
+  // 读不到 Key 状态（还没读完或失败）按「未配置」处理，与日记页的口径一致。
   const keyConfigured = keyStatus?.hasKey === true;
 
   return (
@@ -87,7 +87,7 @@ export function SettingsRootPage() {
           <Hairline />
           <SettingsRow
             icon={NotebookPen}
-            title="备忘录与英语角"
+            title="日记与英语角"
             description="百炼 Key、录音是否保留"
             value={keyConfigured ? "Key 已配置" : "Key 未配置"}
             attention={!keyConfigured}

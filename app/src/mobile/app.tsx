@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlwaysOnPage } from "@/mobile/features/always-on/always-on-page";
 import { AskingPage } from "@/mobile/features/asking/asking-page";
 import { ChatPage } from "@/mobile/features/chat/chat-page";
 import { useChatStore } from "@/mobile/features/chat/chat-store";
 import { ScanView } from "@/mobile/features/connect/components/scan-view";
 import { useConnectionStore } from "@/mobile/features/connect/connection-store";
 import { OfflinePage } from "@/mobile/features/connect/offline-page";
+import { DiaryPage } from "@/mobile/features/diary/diary-page";
 import { useFirstUseStore } from "@/mobile/features/first-use/store";
-import { MemoPage } from "@/mobile/features/memo/memo-page";
 import { useMemoStore } from "@/mobile/features/memo/memo-store";
 import { micBusyNow, useMicStore } from "@/mobile/features/mic/mic-store";
 import { handleRemoteMicCommand } from "@/mobile/features/mic/remote-mic";
@@ -202,7 +201,7 @@ export function MobileApp() {
 
   // App 启动时注册唯一的返回键监听；页面内弹层/确认态先由返回栈消费。
   // 返回层级：scan → 上一页；设置内逐级回退（由返回栈先消费，见 SettingsPage）；
-  // chat（消息通道）→ 设置；usage/asking/memo/words → pet；offline → 上一页；
+  // chat（消息通道）→ 设置；usage/asking/diary/words → pet；offline → 上一页；
   // 根页面 pet 走「再按一次退出」。
   const onSystemBack = useCallback(() => {
     if (micBusyNow()) return;
@@ -228,9 +227,8 @@ export function MobileApp() {
         case "settings":
         case "asking":
         case "usage":
-        case "memo":
+        case "diary":
         case "words":
-        case "always-on":
           ui.setView("pet");
           break;
         case "offline":
@@ -430,8 +428,7 @@ export function MobileApp() {
     <>
       {view === "pet" && <PetPage />}
       {view === "settings" && <SettingsPage />}
-      {view === "memo" && <MemoPage />}
-      {view === "always-on" && <AlwaysOnPage />}
+      {view === "diary" && <DiaryPage />}
       {view === "words" && <WordsPage />}
       {view === "usage" && <UsagePage />}
       {view === "chat" && <ChatPage />}

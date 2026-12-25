@@ -1639,6 +1639,38 @@ export function installTauriMock(): void {
         return hits.sort((left, right) => Number(right.at) - Number(left.at)).slice(0, 30);
       }
 
+      // 日记页的连续记录（D167 合并）：浏览器只给一个空的本地状态，录音/转写仍需真机。
+      if (command === "always_on_home") {
+        return {
+          live: {
+            state: "idle",
+            sessionId: "",
+            startedAt: 0,
+            recordingMs: 0,
+            speechMs: 0,
+            savedMs: 0,
+            discardedMs: 0,
+            fileCount: 0,
+            totalBytes: 0,
+            inputDevice: "",
+            stopReason: null,
+            error: null,
+          },
+          keyConfigured: memoKeySet,
+          keyMasked: memoKeySet ? memoKeyStatus().keyMasked : null,
+          sessions: [],
+          voiceprint: {
+            enrolled: 0,
+            samples: 0,
+            analyzed: 0,
+            model: "campplus_zh_16k_common",
+            calibrated: false,
+            thresholds: { me: 0.62, other: 0.45 },
+          },
+        };
+      }
+      if (command === "always_on_prepare") return { ok: true, mic: true, notifications: true };
+
       if (command === "memo_list") return memos.map(memoSummary);
       if (command === "memo_get") {
         const memo = memos.find((entry) => entry.id === args?.id);

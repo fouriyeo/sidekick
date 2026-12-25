@@ -157,17 +157,19 @@ describe("PetTopBar v17", () => {
     expect(tauri.sendUsageRequest).toHaveBeenCalledTimes(1);
   });
 
-  it("英语角 / 全天录音入口：顶栏 6 个热区，消息入口不再占顶栏", () => {
+  it("日记 / 英语角入口：顶栏 5 个热区，备忘录与全天录音不再各占一个", () => {
     render(<PetTopBar />);
 
-    // 6 个热区：设置 / 连接 / 用量 / 全天录音 / 备忘录 / 英语角；消息已移到设置。
-    expect(screen.getByRole("banner").querySelectorAll("button")).toHaveLength(6);
+    // 5 个热区：设置 / 连接 / 日记 / 用量 / 英语角；消息已移到设置。
+    expect(screen.getByRole("banner").querySelectorAll("button")).toHaveLength(5);
     expect(screen.queryByRole("button", { name: "消息" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "备忘录" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "全天录音" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "英语角" }));
     expect(useUiStore.getState().view).toBe("words");
-    fireEvent.click(screen.getByRole("button", { name: "全天录音" }));
-    expect(useUiStore.getState().view).toBe("always-on");
+    fireEvent.click(screen.getByRole("button", { name: "日记" }));
+    expect(useUiStore.getState().view).toBe("diary");
   });
 
   it("断连时不请求今日用量", () => {

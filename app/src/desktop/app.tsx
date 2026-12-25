@@ -12,7 +12,7 @@ import {
   viewForShortcut,
 } from "@/desktop/lib/desktop-nav";
 import { ContentPage } from "@/desktop/pages/content-page";
-import { MemoPage } from "@/desktop/pages/memo-page";
+import { DiaryPage } from "@/desktop/pages/diary-page";
 import { SettingsPage } from "@/desktop/pages/settings-page";
 import { TodayPage } from "@/desktop/pages/today-page";
 import { UsagePage } from "@/desktop/pages/usage-page";
@@ -134,7 +134,7 @@ export function DesktopApp() {
       <main className="dsl-main flex min-h-0 min-w-0 flex-1 flex-col">
         {route.view === "today" && <TodayPage nav={nav} />}
         {route.view === "content" && <ContentPage />}
-        {route.view === "memo" && <MemoPage />}
+        {route.view === "memo" && <DiaryPage />}
         {route.view === "usage" && <UsagePage />}
         {route.view === "voice" && <VoicePage />}
         {route.view === "words" && <WordsPage nav={nav} />}

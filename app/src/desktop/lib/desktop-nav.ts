@@ -12,7 +12,8 @@ import {
 /**
  * 电脑端「简约 iOS」导航模型（2026-11-14，D143）。
  *
- * 一级：今天（无快捷键，侧栏首项）+ 工具 5 个（剪贴板 ⌘1 / 备忘录 ⌘2 / 用量 ⌘3 / 语音 ⌘4 / 英语角 ⌘5）+ 设置 ⌘6。
+ * 一级：今天（无快捷键，侧栏首项）+ 工具 5 个（剪贴板 ⌘1 / 日记 ⌘2 / 用量 ⌘3 / 语音 ⌘4 / 英语角 ⌘5）+ 设置 ⌘6。
+ * D167：原「备忘录 ⌘2」改名「日记」，路由 id 仍为 memo（快捷键/旧链接不变）。
  * 设置固定在侧栏底部，侧栏上半有 5 个入口。语音是**单页**（百炼配置 / 关键词 /
  * 语音用量三段纵向排列），内部不再 push；英语角也是单页 + 页内 push 详情。
  *
@@ -57,7 +58,7 @@ export type DesktopNavItem = {
 export const DESKTOP_NAV: readonly DesktopNavItem[] = [
   { id: "today", label: "今天", shortcut: "", icon: House, group: "home" },
   { id: "content", label: "剪贴板", shortcut: "⌘1", icon: Clipboard, group: "tools" },
-  { id: "memo", label: "备忘录", shortcut: "⌘2", icon: NotebookPen, group: "tools" },
+  { id: "memo", label: "日记", shortcut: "⌘2", icon: NotebookPen, group: "tools" },
   { id: "usage", label: "用量", shortcut: "⌘3", icon: Gauge, group: "tools" },
   { id: "voice", label: "语音", shortcut: "⌘4", icon: AudioLines, group: "tools" },
   { id: "words", label: "英语角", shortcut: "⌘5", icon: Languages, group: "tools" },
@@ -80,7 +81,7 @@ export const SETTINGS_SECTION_TITLE: Record<Exclude<SettingsSection, "root">, st
 export const VIEW_TITLE: Record<DesktopView, string> = {
   today: "今天",
   content: "剪贴板",
-  memo: "备忘录",
+  memo: "日记",
   usage: "用量",
   voice: "语音",
   settings: "设置",
@@ -104,6 +105,8 @@ const VIEW_ALIASES: Record<string, DesktopRoute> = {
   // 剪贴板是一级页，两个名字都保留。
   clipboard: { view: "content", section: "root" },
   memo: { view: "memo", section: "root" },
+  // D167：备忘录页升级为按天日记；旧链接与新名字都落到同一页。
+  diary: { view: "memo", section: "root" },
   usage: { view: "usage", section: "root" },
   // 语音是第 4 个一级页（D104）；旧调试别名 models 也落到这里。
   voice: { view: "voice", section: "root" },

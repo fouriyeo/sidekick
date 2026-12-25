@@ -10,7 +10,7 @@ describe("桌面一级导航", () => {
     expect(DESKTOP_NAV.map((item) => [item.id, item.label, item.shortcut])).toEqual([
       ["today", "今天", ""],
       ["content", "剪贴板", "⌘1"],
-      ["memo", "备忘录", "⌘2"],
+      ["memo", "日记", "⌘2"],
       ["usage", "用量", "⌘3"],
       ["voice", "语音", "⌘4"],
       ["words", "英语角", "⌘5"],
@@ -72,7 +72,10 @@ describe("桌面一级导航", () => {
     expect(initialRoute().view).toBe("words");
   });
 
-  it("?view=memo 与旧 ?tab=memo 都落到备忘录", () => {
+  it("?view=diary / ?view=memo 与旧 ?tab=memo 都落到日记", () => {
+    window.history.pushState({}, "", "/?view=diary");
+    expect(initialRoute().view).toBe("memo");
+
     window.history.pushState({}, "", "/?view=memo");
     expect(initialRoute().view).toBe("memo");
 

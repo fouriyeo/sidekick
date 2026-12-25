@@ -57,6 +57,7 @@ CREATE INDEX todos_day ON todos(day, done, created_at);
 ```
 
 - `day` 是本地 `YYYY-MM-DD`（用 `dayKey()`，不用 `toISOString`）。
+- **D167**：`todo_list(day, carry)` / `today_todo_list(day, carry)` 增加显式 `carry`；只有查看今天（`day === todayKey()`）时前端传 true 并迁移更早的未完成项。浏览历史日期不迁移、不改写待办（避免日记页看昨天时把待办搬过去）。`today-store.load` 默认 `carry = day === todayKey()`，换日先清空旧日 diary/todos/week。
 - `today_todo_list(day)` 先把 `day < 当前` 且 `done = 0` 的项迁到当前日（`carried_from` 记来源），再按 `done ASC, created_at ASC` 返回。
 - 日记空文本保存 = 删除；上限 10k 字；待办 trim 后 1–200 字。
 - 没有手机同步/事件；单窗口。备忘/生词变更由现有 `memo-changed` / `word-changed` 刷新。

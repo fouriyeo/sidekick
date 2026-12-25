@@ -146,12 +146,16 @@ impl TodayDb {
         Ok(())
     }
 
-    pub fn todo_list(&self, day: &str) -> Result<Vec<TodoItem>, String> {
+    /// `carry` 只在查看「今天」时为 true：把更早的未完成项迁移到这一天。
+    /// 浏览历史日期（日记页）必须传 false，不能改写历史待办。
+    pub fn todo_list(&self, day: &str, carry: bool) -> Result<Vec<TodoItem>, String> {
         let day = day.trim();
         if day.is_empty() {
             return Err("缺少日期".into());
         }
-        self.carry_over(day)?;
+        if carry {
+            self.carry_over(day)?;
+        }
         let conn = self.lock()?;
         let mut stmt = conn
             .prepare(
@@ -343,15 +347,41 @@ mod tests {
         let first = db.todo_add("2026-12-03", "写周报").unwrap();
         db.todo_toggle(&first.id, true).unwrap();
         let second = db.todo_add("2026-12-03", "预约牙医").unwrap();
-        let today = db.todo_list("2026-12-04").unwrap();
+        // 只读历史日期：不迁移、不改写待办。
+        let past = db.todo_list("2026-12-03", false).unwrap();
+        assert_eq!(past.len(), 2);
+        assert!(past.iter().all(|todo| todo.carried_from.is_none()));
+        let today = db.todo_list("2026-12-04", true).unwrap();
         assert_eq!(today.len(), 1);
         assert_eq!(today[0].id, second.id);
         assert_eq!(today[0].carried_from.as_deref(), Some("2026-12-03"));
-        assert_eq!(db.todo_list("2026-12-03").unwrap()[0].id, first.id);
+        assert_eq!(db.todo_list("2026-12-03", false).unwrap()[0].id, first.id);
         let toggled = db.todo_toggle(&second.id, true).unwrap();
         assert!(toggled.done);
         db.todo_remove(&second.id).unwrap();
-        assert_eq!(db.todo_list("2026-12-04").unwrap().len(), 0);
+        assert_eq!(db.todo_list("2026-12-04", true).unwrap().len(), 0);
+
+        // 再往后看一天：未完成项只在 carry=true 时迁移；历史日只读不迁移。
+        let later = db.todo_add("2026-12-04", "复查报告").unwrap();
+        assert!(db.todo_list("2026-12-03", false)
+            .unwrap()
+            .iter()
+            .all(|todo| todo.id != later.id));
+        let next = db.todo_list("2026-12-05", true).unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].id, later.id);
+        assert_eq!(next[0].carried_from.as_deref(), Some("2026-12-04"));
+    }
+
+    #[test]
+    fn todo_list_without_carry_never_moves_undone_items() {
+        let db = TodayDb::open_memory().unwrap();
+        let old = db.todo_add("2026-12-01", "没做完的事").unwrap();
+        assert_eq!(db.todo_list("2026-12-02", false).unwrap().len(), 0);
+        assert_eq!(db.todo_list("2026-12-01", false).unwrap()[0].id, old.id);
+        let moved = db.todo_list("2026-12-03", true).unwrap();
+        assert_eq!(moved[0].id, old.id);
+        assert_eq!(moved[0].carried_from.as_deref(), Some("2026-12-01"));
     }
 
     #[test]

@@ -39,8 +39,9 @@ pub fn today_diary_week(
 pub fn today_todo_list(
     hub: State<'_, Arc<TodayHub>>,
     day: String,
+    carry: Option<bool>,
 ) -> Result<Vec<TodoItem>, String> {
-    hub.db.todo_list(&day)
+    hub.db.todo_list(&day, carry.unwrap_or(false))
 }
 
 #[tauri::command]

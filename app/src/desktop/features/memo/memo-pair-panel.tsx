@@ -17,7 +17,7 @@ function remainLabel(expiresAt: number, now: number): string {
 }
 
 /**
- * 语音页的「手机备忘录」卡：生成一次性配对码。
+ * 语音页的「手机日记」卡：生成一次性配对码。
  *
  * 手机输入 6 位码后，用这条已连接的 WS 换回同步 token 与电脑上的百炼 Key；
  * 码 2 分钟过期、错 3 次作废。电脑端没有 Key 时仍可完成配对，只是不同步 Key。
@@ -53,7 +53,7 @@ export function MemoPairPanel() {
 
   return (
     <>
-      <ListGroup title="手机备忘录">
+      <ListGroup title="手机日记">
         <ListRow
           title="配对手机 / 发送 Key"
           detail="一次性 6 位码，2 分钟内有效"
@@ -95,7 +95,7 @@ export function MemoPairPanel() {
           <ol className="m-0 flex list-decimal flex-col gap-1.5 pl-5 text-[13px] leading-[1.5] text-muted-foreground">
             <li>手机和电脑连同一个局域网（当前连接已建立）。</li>
             <li>手机打开「设置 › 从电脑配对」，输入这 6 位码。</li>
-            <li>配对成功后，手机备忘录会自动同步到「剪贴板 › 备忘录」。</li>
+            <li>配对成功后，手机「说一段」的记录会自动同步到电脑「日记」页。</li>
           </ol>
 
           <div className="flex justify-end gap-2">

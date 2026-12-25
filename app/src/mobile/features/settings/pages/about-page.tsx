@@ -24,7 +24,7 @@ export function AboutSettingsPage() {
           <div className="flex flex-col gap-2 px-4 py-4 text-[13px] leading-[20px] text-muted-foreground">
             <p className="m-0">宠物数据只存在这台手机，卸载 App 会丢失。</p>
             <p className="m-0">
-              按住说话的录音不保存。备忘录录音是否保留，在「备忘录与英语角」里设置。录音和英语角内容只发给百炼，其它数据不上传。
+              按住说话的录音不保存。日记里「说一段」的录音是否保留，在「日记与英语角」里设置。录音和英语角内容只发给百炼，其它数据不上传。
             </p>
           </div>
         </section>

@@ -283,7 +283,7 @@ export function MicButton({
         return { ok: false, code: "busy" };
       }
       if (alwaysOnBusyNow()) {
-        if (!remote) showHint("全天录音进行中，请先在「全天录音」页结束录音。");
+        if (!remote) showHint("连续记录进行中，请先在「日记」页结束连续记录。");
         return { ok: false, code: "busy" };
       }
       if (!active) {

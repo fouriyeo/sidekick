@@ -11,7 +11,7 @@ import { parseSettingsRoute, type SettingsRoute } from "@/mobile/features/settin
  *   `chat`（消息通道）只从「设置 › 数据与关于」进入，返回回到设置；
  * - `usage` 从宠物页顶栏的今日数字进入（v17，D92），返回回宠物；
  * - `words`（英语角）从宠物页顶栏的 BookOpen 进入，返回回宠物；
- * - `always-on`（全天录音）从宠物页顶栏的 AudioLines 进入，返回回宠物；录音由原生服务继续；
+ * - `diary`（日记）从宠物页顶栏进入，返回回宠物；内含说一段与连续记录（连续记录由原生服务继续）；
  * - `asking` / `offline` 也是二级页，返回时按层级回 pet / 上一页；
  * - `offline` 记录打开它的视图，返回时回到原页面（「连接」是多入口的排障页）。
  */
@@ -22,21 +22,22 @@ export type MobileView =
   | "usage"
   | "asking"
   | "offline"
-  | "memo"
-  | "words"
-  | "always-on";
+  | "diary"
+  | "words";
 
 /** 浏览器开发时可用 ?view=usage 直接打开二级页；生产恒为宠物根页。 */
 function initialView(): MobileView {
   if (!import.meta.env.DEV || typeof window === "undefined") return "pet";
   const requested = new URLSearchParams(window.location.search).get("view");
+  if (requested === "diary" || requested === "memo" || requested === "always-on") {
+    // 旧入口（备忘录 / 全天录音）都已并入「日记」，旧 DEV 链接统一落到日记。
+    return "diary";
+  }
   if (
     requested === "usage" ||
     requested === "settings" ||
     requested === "chat" ||
-    requested === "memo" ||
-    requested === "words" ||
-    requested === "always-on"
+    requested === "words"
   ) {
     return requested;
   }
@@ -81,7 +82,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   scanOpen: false,
   offlineReturnView: "pet",
 
-  // 录音中禁切页：所有换页入口统一在这里拦截（语音输入 + 备忘录录音）。
+  // 录音中禁切页：所有换页入口统一在这里拦截（语音输入 + 说一段录音）。
   setView: (view) => {
     if (micBusyNow() || memoBusyNow()) return;
     set({ view });

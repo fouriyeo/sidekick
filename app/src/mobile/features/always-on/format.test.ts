@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AlwaysOnChunk, AlwaysOnSession } from "@/protocol/always-on";
-import {
-  formatBytes,
-  formatDuration,
-  formatElapsed,
-  groupChunksByDay,
-  percent,
-  shadowDiaryEntries,
-} from "./format";
+import { formatBytes, formatDuration, formatElapsed, groupChunksByDay, percent } from "./format";
 
 function chunk(partial: Partial<AlwaysOnChunk>): AlwaysOnChunk {
   return {
@@ -101,59 +94,5 @@ describe("always-on format", () => {
     const groups = groupChunksByDay([session([c2, c1]), session([ed])]);
     expect(groups.map((g) => g.key)).toEqual(["2026-12-25", "2026-12-24"]);
     expect(groups[0]?.entries.map((e) => e.chunk.id)).toEqual(["c", "b"]);
-  });
-
-  it("builds shadow diary only from done non-empty transcripts in chronological order", () => {
-    const early = chunk({
-      id: "early",
-      startedAt: new Date(2026, 11, 25, 9, 0).getTime(),
-      transcript: {
-        chunkId: "early",
-        status: "done",
-        text: " 早上好。 ",
-        error: null,
-        updatedAt: 0,
-        model: "",
-        audioMs: 0,
-        doneMs: 0,
-        segments: [],
-      },
-    });
-    const late = chunk({
-      id: "late",
-      startedAt: new Date(2026, 11, 25, 10, 0).getTime(),
-      transcript: {
-        chunkId: "late",
-        status: "done",
-        text: "开始工作。",
-        error: null,
-        updatedAt: 0,
-        model: "",
-        audioMs: 0,
-        doneMs: 0,
-        segments: [],
-      },
-    });
-    const failed = chunk({
-      id: "failed",
-      startedAt: new Date(2026, 11, 25, 11, 0).getTime(),
-      transcript: {
-        chunkId: "failed",
-        status: "offline",
-        text: "不该出现",
-        error: "offline",
-        updatedAt: 0,
-        model: "",
-        audioMs: 0,
-        doneMs: 0,
-        segments: [],
-      },
-    });
-    const s = session([late, failed, early]);
-    const entries = groupChunksByDay([s]).flatMap((g) => g.entries);
-    const diary = shadowDiaryEntries(entries);
-    expect(diary.map((d) => d.chunkId)).toEqual(["early", "late"]);
-    expect(diary[0]?.text).toBe("早上好。");
-    expect(diary[0]?.time).toBe("09:00");
   });
 });

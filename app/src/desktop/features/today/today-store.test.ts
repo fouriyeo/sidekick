@@ -52,11 +52,17 @@ describe("今天 store", () => {
     await useTodayStore.getState().load(DAY);
     const state = useTodayStore.getState();
     expect(tauri.todayDiaryGet).toHaveBeenCalledWith(DAY);
-    expect(tauri.todayTodoList).toHaveBeenCalledWith(DAY);
+    expect(tauri.todayTodoList).toHaveBeenCalledWith(DAY, true);
     expect(state.diary?.text).toBe("今天很好");
     expect(state.todos).toHaveLength(1);
     expect(state.week.filter((cell) => cell.hasEntry)).toHaveLength(1);
     expect(state.loading).toBe(false);
+  });
+
+  it("看历史日期只读待办，不触发 carry", async () => {
+    await useTodayStore.getState().load("2020-01-01");
+    expect(tauri.todayTodoList).toHaveBeenCalledWith("2020-01-01", false);
+    expect(useTodayStore.getState().day).toBe("2020-01-01");
   });
 
   it("saveDiary 更新当天和周点阵；清空时熄灭", async () => {

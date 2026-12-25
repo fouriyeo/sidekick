@@ -173,7 +173,7 @@ describe("VoicePage 语音一级页", () => {
     const routing = screen.getByRole("button", { name: /麦克风输入/ });
     const conn = screen.getByRole("button", { name: /连接与模型/ });
     expect(screen.getByRole("button", { name: /快捷键/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /手机备忘录/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /手机日记/ })).toBeInTheDocument();
     const usage = screen.getByRole("button", { name: /语音用量/ });
     expect(screen.queryByLabelText("API Key")).toBeNull();
     expect(screen.queryByRole("heading", { name: "百炼", level: 2 })).toBeNull();

@@ -5,16 +5,17 @@ import { toast } from "sonner";
 import { useDesktopMemoStore } from "@/desktop/features/memo/memo-store";
 import type { DesktopNav } from "@/desktop/lib/desktop-nav";
 import type { MemoSummary } from "@/protocol/memo";
+import { dayKey } from "@/shared/lib/calendar";
 import { formatDuration } from "@/shared/lib/format";
 import { memoGet, subscribeMemoChanged } from "@/shared/lib/tauri";
 import { Button } from "@/shared/ui/button";
-import { clockLabel } from "../day";
+import { clockLabel, todayKey } from "../day";
 import { TodayCard, TodayCardHead } from "./today-card";
 import { Redacted, TodayTile } from "./today-tile";
 
 const TYPE_LABEL: Record<MemoSummary["memoType"], string> = {
-  memo: "语音备忘",
-  todo: "语音待办",
+  memo: "记录",
+  todo: "待办",
   idea: "灵感",
 };
 
@@ -44,9 +45,15 @@ export function MemoCard({
     return subscribeMemoChanged(() => void load());
   }, [load]);
 
+  // D167：今日记录只列今天同步来的语音记录；历史去「日记」页回看。
+  const today = todayKey();
   const latest = useMemo(
-    () => [...items].sort((left, right) => right.createdAt - left.createdAt).slice(0, 2),
-    [items],
+    () =>
+      items
+        .filter((item) => dayKey(item.createdAt) === today)
+        .sort((left, right) => right.createdAt - left.createdAt)
+        .slice(0, 2),
+    [items, today],
   );
 
   const openMemo = (id: string) => {
@@ -76,15 +83,15 @@ export function MemoCard({
             <Mic aria-hidden="true" />
           </TodayTile>
         }
-        title="备忘录"
+        title="今日记录"
         action={
           <Button variant="ghost" size="xs" onClick={() => nav.go("memo")}>
-            查看全部
+            查看日记
           </Button>
         }
       />
 
-      {loading && latest.length === 0 && <p className="today-muted">正在读取本机备忘…</p>}
+      {loading && latest.length === 0 && <p className="today-muted">正在读取今天的记录…</p>}
       {error && !loading && latest.length === 0 && (
         <p className="today-error" role="alert">
           {error}
@@ -113,7 +120,7 @@ export function MemoCard({
                   {privacy ? (
                     <Redacted width={index === 0 ? 180 : 140} />
                   ) : (
-                    memo.title.trim() || "未命名备忘"
+                    memo.title.trim() || "未命名记录"
                   )}
                 </b>
                 <span className="today-memo-summary">
@@ -145,8 +152,8 @@ export function MemoCard({
       ) : (
         !loading && (
           <div className="today-memo-empty">
-            <b>今天想记点什么？</b>
-            <span>按住右 ⌘ 说一句，或者打开备忘录。</span>
+            <b>今天还没有记录</b>
+            <span>按住右 ⌘ 说一句，或在手机日记里说一段。</span>
           </div>
         )
       )}

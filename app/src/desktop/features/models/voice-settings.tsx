@@ -97,7 +97,7 @@ export function VoiceSettings() {
         <HotkeyCard />
       </CollapsedSection>
       <CollapsedSection
-        title="手机备忘录"
+        title="手机日记"
         icon={<Smartphone aria-hidden="true" className="size-[14px]" />}
         iconTone="blue"
       >

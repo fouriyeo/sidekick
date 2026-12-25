@@ -1,10 +1,10 @@
-import type { AlwaysOnChunk, AlwaysOnSession } from "@/protocol/always-on";
+import type { AlwaysOnSession } from "@/protocol/always-on";
 import { dayKey } from "@/shared/lib/calendar";
+import { flattenAmbientEntries } from "@/shared/lib/diary";
 
-export type ChunkEntry = {
-  chunk: AlwaysOnChunk;
-  session: AlwaysOnSession;
-};
+export type { AlwaysOnChunkEntry as ChunkEntry } from "@/protocol/always-on";
+
+import type { AlwaysOnChunkEntry as ChunkEntry } from "@/protocol/always-on";
 
 /** 毫秒 → 0:07 / 3:42 / 1:02:03。 */
 export function formatDuration(ms: number): string {
@@ -56,13 +56,7 @@ export function percent(part: number, whole: number): number {
 export function groupChunksByDay(
   sessions: AlwaysOnSession[],
 ): Array<{ key: string; entries: ChunkEntry[] }> {
-  const entries: ChunkEntry[] = [];
-  for (const session of sessions) {
-    for (const chunk of session.chunks) {
-      entries.push({ chunk, session });
-    }
-  }
-  entries.sort((a, b) => b.chunk.startedAt - a.chunk.startedAt);
+  const entries = flattenAmbientEntries(sessions);
   const groups: Array<{ key: string; entries: ChunkEntry[] }> = [];
   for (const entry of entries) {
     const key = dayKey(entry.chunk.startedAt);
@@ -71,22 +65,6 @@ export function groupChunksByDay(
     else groups.push({ key, entries: [entry] });
   }
   return groups;
-}
-
-/** 影子日记草稿：按时间顺序取已完成的转写，不做改写/说话人声称。 */
-export function shadowDiaryEntries(entries: ChunkEntry[]): Array<{
-  chunkId: string;
-  time: string;
-  text: string;
-}> {
-  return [...entries]
-    .sort((a, b) => a.chunk.startedAt - b.chunk.startedAt)
-    .filter((e) => e.chunk.transcript?.status === "done" && (e.chunk.transcript.text ?? "").trim())
-    .map((e) => ({
-      chunkId: e.chunk.id,
-      time: formatClock(e.chunk.startedAt),
-      text: (e.chunk.transcript?.text ?? "").trim(),
-    }));
 }
 
 /** 转写状态的中文标签（不用于未完成/空文本）。 */

@@ -1,11 +1,9 @@
 import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { MemoSummary } from "@/protocol/memo";
 import {
   addDays,
   dayKey,
-  groupByDay,
   isSameDay,
   monthLabel,
   monthMatrix,
@@ -14,7 +12,7 @@ import {
   weekdayLabel,
 } from "@/shared/lib/calendar";
 
-export type MemoCalendarViewMode = "week" | "month";
+export type DiaryCalendarViewMode = "week" | "month";
 
 const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"] as const;
 
@@ -28,13 +26,13 @@ function Dot({ visible }: { visible: boolean }) {
 }
 
 /**
- * 手机备忘录日历（D124）：工具行（翻页 + 周/月）+ 周条 / 月网格。
+ * 手机日记日历（D167，沿用 D124 日历）：工具行（翻页 + 周/月）+ 周条 / 月网格。
  *
  * 选中日是唯一真相；周视角箭头移动选中日（同星期），月视角箭头只翻月。
  * 录音中整体禁用，避免录着音切日期。
  */
-export function MemoCalendarView({
-  items,
+export function DiaryCalendarView({
+  counts,
   selectedKey,
   view,
   disabled = false,
@@ -42,21 +40,16 @@ export function MemoCalendarView({
   onSelect,
   onViewChange,
 }: {
-  items: MemoSummary[];
+  /** 每天记录数（说一段 + 连续记录统一计数，日历圆点用）。 */
+  counts: ReadonlyMap<string, number>;
   selectedKey: string;
-  view: MemoCalendarViewMode;
+  view: DiaryCalendarViewMode;
   disabled?: boolean;
   /** 页头「今天」每次点击 +1：把月视角的锚点拉回本月。 */
   resetToken?: number;
   onSelect: (key: string) => void;
-  onViewChange: (view: MemoCalendarViewMode) => void;
+  onViewChange: (view: DiaryCalendarViewMode) => void;
 }) {
-  const counts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const [key, bucket] of groupByDay(items)) map.set(key, bucket.length);
-    return map;
-  }, [items]);
-
   const selected = parseDayKey(selectedKey);
   const [anchor, setAnchor] = useState(
     () => new Date(selected.getFullYear(), selected.getMonth(), 1),

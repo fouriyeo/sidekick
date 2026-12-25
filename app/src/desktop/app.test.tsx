@@ -7,8 +7,8 @@ vi.mock("@/desktop/pages/today-page", () => ({
 vi.mock("@/desktop/pages/content-page", () => ({
   ContentPage: () => <div>content-page</div>,
 }));
-vi.mock("@/desktop/pages/memo-page", () => ({
-  MemoPage: () => <div>memo-page</div>,
+vi.mock("@/desktop/pages/diary-page", () => ({
+  DiaryPage: () => <div>diary-page</div>,
 }));
 vi.mock("@/desktop/pages/usage-page", () => ({
   UsagePage: () => <div>usage-page</div>,
@@ -106,8 +106,8 @@ describe("DesktopApp 简约 iOS 外壳（默认今天 / 工具快捷键不重排
       within(nav)
         .getAllByRole("button")
         .map((node) => node.textContent?.trim()),
-    ).toEqual(["今天", "剪贴板", "备忘录", "用量", "语音", "英语角"]);
-    for (const label of ["今天", "剪贴板", "备忘录", "用量", "语音", "英语角", "设置"]) {
+    ).toEqual(["今天", "剪贴板", "日记", "用量", "语音", "英语角"]);
+    for (const label of ["今天", "剪贴板", "日记", "用量", "语音", "英语角", "设置"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
     // 服务端口 / 手机台数 / AI 工作态都不再常驻（沉默即正常）。
@@ -119,8 +119,8 @@ describe("DesktopApp 简约 iOS 外壳（默认今天 / 工具快捷键不重排
   it("点击侧栏切换今天 / 工具 / 设置", () => {
     render(<DesktopApp />);
 
-    fireEvent.click(screen.getByRole("button", { name: "备忘录" }));
-    expect(screen.getByText("memo-page")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "日记" }));
+    expect(screen.getByText("diary-page")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "用量" }));
     expect(screen.getByText("usage-page")).toBeInTheDocument();
@@ -145,7 +145,7 @@ describe("DesktopApp 简约 iOS 外壳（默认今天 / 工具快捷键不重排
     render(<DesktopApp />);
 
     pressShortcut("2");
-    expect(screen.getByText("memo-page")).toBeInTheDocument();
+    expect(screen.getByText("diary-page")).toBeInTheDocument();
 
     pressShortcut("3");
     expect(screen.getByText("usage-page")).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe("DesktopApp 简约 iOS 外壳（默认今天 / 工具快捷键不重排
 
     fireEvent.keyDown(input, { key: "2", metaKey: true });
 
-    // 停在默认页（今天），没有跳到 ⌘2 的备忘录。
+    // 停在默认页（今天），没有跳到 ⌘2 的日记。
     expect(screen.getByText("today-page")).toBeInTheDocument();
     input.remove();
   });
@@ -231,16 +231,16 @@ describe("DesktopApp 简约 iOS 外壳（默认今天 / 工具快捷键不重排
     expect(screen.getByText("today-page")).toBeInTheDocument();
   });
 
-  it("开发环境 ?view=memo 落到备忘录一级页", () => {
+  it("开发环境 ?view=memo 落到日记一级页", () => {
     window.history.pushState({}, "", "/?view=memo");
     render(<DesktopApp />);
-    expect(screen.getByText("memo-page")).toBeInTheDocument();
+    expect(screen.getByText("diary-page")).toBeInTheDocument();
   });
 
-  it("开发环境 ?view=content&tab=memo 兼容重定向到备忘录", () => {
+  it("开发环境 ?view=content&tab=memo 兼容重定向到日记", () => {
     window.history.pushState({}, "", "/?view=content&tab=memo");
     render(<DesktopApp />);
-    expect(screen.getByText("memo-page")).toBeInTheDocument();
+    expect(screen.getByText("diary-page")).toBeInTheDocument();
   });
 
   it("开发环境 ?view=voice 落到语音一级页", () => {

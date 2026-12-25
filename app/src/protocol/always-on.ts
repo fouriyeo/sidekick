@@ -176,3 +176,9 @@ export const ALWAYS_ON_STOP_REASON_LABEL: Record<string, string> = {
   error: "出现异常",
   crash: "意外中断后恢复",
 };
+
+/** 一条连续记录分片 + 它所属的会话（展示/操作时需要两者的上下文）。 */
+export type AlwaysOnChunkEntry = {
+  chunk: AlwaysOnChunk;
+  session: AlwaysOnSession;
+};

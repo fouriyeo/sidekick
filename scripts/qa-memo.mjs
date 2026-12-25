@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 备忘录交互（D124）浏览器 QA：手机周/月 + 桌面两栏。
+ * 日记（D167，原备忘录）浏览器 QA：手机周/月 + 桌面两栏。
  *
  * 前置：cd app && pnpm dev --host 127.0.0.1（默认 http://127.0.0.1:1420）
  * 用法：node scripts/qa-memo.mjs [--no-shots]

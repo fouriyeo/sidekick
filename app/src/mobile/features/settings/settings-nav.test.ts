@@ -29,7 +29,7 @@ describe("设置层级表", () => {
     }
   });
 
-  it("三级页的父页是对应的二级页：麦克风选择 → 语音与麦克风，百炼 Key → 备忘录与英语角，重置 → 数据与关于", () => {
+  it("三级页的父页是对应的二级页：麦克风选择 → 语音与麦克风，百炼 Key → 日记与英语角，重置 → 数据与关于", () => {
     expect(settingsParentOf("mic-probe")).toBe("voice");
     expect(settingsParentOf("bailian-key")).toBe("memo-words");
     expect(settingsParentOf("reset-pet")).toBe("about");

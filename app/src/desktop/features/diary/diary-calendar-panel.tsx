@@ -2,12 +2,10 @@ import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { SegmentedControl } from "@/desktop/shell/segmented-control";
-import type { MemoSummary } from "@/protocol/memo";
 import {
   addDays,
   dayKey,
   fullMonthLabel,
-  groupByDay,
   isSameDay,
   monthMatrix,
   parseDayKey,
@@ -20,30 +18,28 @@ export type DesktopCalendarViewMode = "week" | "month";
 const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"] as const;
 
 /**
- * 桌面备忘录左栏日历（D124）：只读镜像的日期导航。
+ * 桌面日记左栏日历（D167，沿用 D124）：按天的记录/日记导航。
  *
  * 选中日是唯一真相：周视角箭头移动选中日（同星期），月视角箭头只翻月；
  * 点日期才改选中。与手机共用 `shared/lib/calendar` 的日期语义。
  */
-export function MemoCalendarPanel({
-  items,
+export function DiaryCalendarPanel({
+  counts,
+  notedDays,
   selectedKey,
   view,
   onSelect,
   onViewChange,
 }: {
-  items: MemoSummary[];
+  /** 每天的语音记录数（说一段，桌面镜像）。 */
+  counts: ReadonlyMap<string, number>;
+  /** 有日记正文的日子（圆点提示；不代表记录数）。 */
+  notedDays?: ReadonlySet<string>;
   selectedKey: string;
   view: DesktopCalendarViewMode;
   onSelect: (key: string) => void;
   onViewChange: (view: DesktopCalendarViewMode) => void;
 }) {
-  const counts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const [key, bucket] of groupByDay(items)) map.set(key, bucket.length);
-    return map;
-  }, [items]);
-
   const selected = parseDayKey(selectedKey);
   const [anchor, setAnchor] = useState(
     () => new Date(selected.getFullYear(), selected.getMonth(), 1),
@@ -123,6 +119,8 @@ export function MemoCalendarPanel({
           {days.map((date) => {
             const key = dayKey(date);
             const count = counts.get(key) ?? 0;
+            const noted = notedDays?.has(key) ?? false;
+            const hasContent = count > 0 || noted;
             const active = key === selectedKey;
             const isToday = isSameDay(date, today);
             return (
@@ -131,7 +129,11 @@ export function MemoCalendarPanel({
                 type="button"
                 aria-pressed={active}
                 aria-label={`${date.getMonth() + 1} 月 ${date.getDate()} 日 ${weekdayLabel(date)}${
-                  count > 0 ? `，${count} 条记录` : "，没有记录"
+                  count > 0
+                    ? `，${count} 条记录${noted ? "与日记" : ""}`
+                    : noted
+                      ? "，有日记"
+                      : "，没有记录"
                 }${isToday ? "，今天" : ""}`}
                 onClick={() => onSelect(key)}
                 className={cn(
@@ -155,7 +157,7 @@ export function MemoCalendarPanel({
                   aria-hidden="true"
                   className={cn(
                     "size-1 rounded-full",
-                    count > 0 ? (active ? "bg-white" : "bg-signal") : "bg-transparent",
+                    hasContent ? (active ? "bg-white" : "bg-signal") : "bg-transparent",
                   )}
                 />
               </button>
@@ -177,6 +179,8 @@ export function MemoCalendarPanel({
           <div className="grid grid-cols-7">
             {monthMatrix(anchor.getFullYear(), anchor.getMonth()).map((cell) => {
               const count = counts.get(cell.key) ?? 0;
+              const noted = notedDays?.has(cell.key) ?? false;
+              const dots = Math.min(2, count + (noted ? 1 : 0));
               const active = cell.key === selectedKey;
               const isToday = isSameDay(cell.date, today);
               return (
@@ -186,7 +190,13 @@ export function MemoCalendarPanel({
                   aria-pressed={active}
                   aria-label={`${cell.date.getMonth() + 1} 月 ${cell.date.getDate()} 日 ${weekdayLabel(
                     cell.date,
-                  )}${count > 0 ? `，${count} 条记录` : "，没有记录"}${isToday ? "，今天" : ""}`}
+                  )}${
+                    count > 0
+                      ? `，${count} 条记录${noted ? "与日记" : ""}`
+                      : noted
+                        ? "，有日记"
+                        : "，没有记录"
+                  }${isToday ? "，今天" : ""}`}
                   onClick={() => {
                     setAnchor(new Date(cell.date.getFullYear(), cell.date.getMonth(), 1));
                     onSelect(cell.key);
@@ -194,12 +204,12 @@ export function MemoCalendarPanel({
                   className="relative flex h-10 items-center justify-center"
                 >
                   <span className="absolute bottom-0.5 flex gap-[2px]" aria-hidden="true">
-                    {count > 0 && (
+                    {dots > 0 && (
                       <span
                         className={cn("size-[3px] rounded-full", active ? "bg-white" : "bg-signal")}
                       />
                     )}
-                    {count > 1 && (
+                    {dots > 1 && (
                       <span
                         className={cn("size-[3px] rounded-full", active ? "bg-white" : "bg-signal")}
                       />
@@ -218,7 +228,13 @@ export function MemoCalendarPanel({
                   >
                     {cell.date.getDate()}
                   </span>
-                  <span className="sr-only">{count > 0 ? `${count} 条记录` : "没有记录"}</span>
+                  <span className="sr-only">
+                    {count > 0
+                      ? `${count} 条记录${noted ? "与日记" : ""}`
+                      : noted
+                        ? "有日记"
+                        : "没有记录"}
+                  </span>
                 </button>
               );
             })}

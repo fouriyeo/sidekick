@@ -320,3 +320,9 @@ owner: engineering
 - 症状二：加入 sherpa 运行库与 28 MB 模型后，Gradle 原始 debug APK 从约 194 MB 变成 381–399 MB（新增内容只约 56 MB）；`unzip -l` 中央目录只有约 258 MB 压缩数据，文件里却有 140 MB 的零填充（位于模型条目之后、`PK\x03\x04` 占位头，额外字段 65,445 B 重复）。看起来像「模型怎么大了 5 倍」。
 - 正确做法：这是 debug 增量/对齐打包留下的 padding，不是资产重复；按上面流程 `zip -d META-INF/*` 重写归档 + `zipalign` 后 APK 回落到约 247 MB，再 `apksigner`。排查用 Python `zipfile` 对比 `sum(file_size)/sum(compress_size)` 与 `os.path.getsize`，别只凭 `ls` 猜。模型/运行库的大文件不入库，用 `scripts/fetch-sherpa-voiceprint.sh`（带 SHA-256）拉取。
 - 附带：Android 13 首次点「开始录音」时 `POST_NOTIFICATIONS` 会弹系统对话框；`alwaysOnPrepare()` 必须在回调 resolve 后由页面自动继续走 `alwaysOnStart()`，否则用户点「允许」后还得多点一次。拒绝/不弹时给出中文原因，且不要静默降级为无通知启动（microphone FGS 需要通知）。
+
+## 31. 统一日记页看历史日期，会悄悄迁移待办 / 把前一天内容挂到新日期（2026-12-25）
+
+- 症状：在按天的日记页点开昨天，昨天突然多出前几天的未完成待办（`carriedFrom` 指向更早日期），或切换日期瞬间把上一日的日记正文、待办显示在新日期标题下。
+- 原因：`today_todo_list(day)` 原来把「把 `day` 之前的未完成待办迁到 `day`」当作默认副作用；旧调用方（今天页）永远只请求今天，所以从未暴露。新加的按天页面把同一个命令用于任意历史日，读操作变成了写操作。另 `useTodayStore.load(day)` 在 fetch 返回前只改 `day`，不清旧 `diary/todos/week`。
+- 正确做法：把迁移做成**显式** `carry: bool`；前端默认 `carry = day === todayKey()`，只有今天页/回到今天才为 true；历史日永远 false。store 换日时先清空旧日内容，再加载；后端单测覆盖「历史日只读不迁移」+ Tauri 签名显式传参。产品上：日记正文、待办、记录都是按天读，**浏览日期不得产生任何写入**。

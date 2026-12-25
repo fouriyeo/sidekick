@@ -2,7 +2,7 @@
 doc: engineering/INDEX
 title: 工程方案分支索引
 status: active
-updated: 2026-12-19
+updated: 2026-12-25
 load: on-demand
 children:
   - pitfalls.md
@@ -23,6 +23,7 @@ children:
   - desktop-usage-panel.md
   - english-corner.md
   - today.md
+  - diary.md
   - keyboard-remote-mic.md
   - voice-polish.md
   - background-recording.md
@@ -57,6 +58,7 @@ children:
 | 做全天录音先导版（常驻录音、VAD 分片、手机转写） | [always-on-trial.md](./always-on-trial.md) | L |
 | 做英语角：词库、AI 解释/造句、双端同步、用量 | [english-corner.md](./english-corner.md) | M |
 | 做今天首页：日记/待办本地库、⌘K 聚合、隐私、侧栏 AI | [today.md](./today.md) | M |
+| 做统一日记：按天读模型、手机/桌面日记页、说一段 + 连续记录的合并入口（D167） | [diary.md](./diary.md) | M |
 | 改电脑端界面（Liquid Glass 结构 / 导航 / 列表 / 文案红线） | [desktop-ios-ui.md](./desktop-ios-ui.md) | S |
 | 做菜单栏常驻 / 关窗隐藏 / Dock 图标 / 退出入口 | [desktop-tray.md](./desktop-tray.md) | S |
 | 做菜单栏 Token 小看板 / 第二窗口 / 图标下方定位 | [desktop-usage-panel.md](./desktop-usage-panel.md) | M |

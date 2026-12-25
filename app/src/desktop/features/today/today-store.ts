@@ -21,7 +21,7 @@ type TodayState = {
   error: string | null;
   /** 搜索/日记卡打开的编辑器；null 表示关闭。 */
   editorDay: string | null;
-  load: (day?: string) => Promise<void>;
+  load: (day?: string, carry?: boolean) => Promise<void>;
   saveDiary: (day: string, text: string) => Promise<boolean>;
   addTodo: (text: string) => Promise<boolean>;
   toggleTodo: (id: string, done: boolean) => Promise<boolean>;
@@ -47,15 +47,24 @@ export const useTodayStore = create<TodayState>((set, get) => ({
   error: null,
   editorDay: null,
 
-  load: async (requestedDay) => {
+  load: async (requestedDay, carry) => {
     const day = requestedDay ?? get().day ?? todayKey();
     const { start, end, cells } = currentWeek();
-    set({ day, loading: true, error: null });
+    // 只有查看「今天」才把更早的未完成待办迁过来；日记页看历史日绝不能改写待办。
+    const shouldCarry = carry ?? day === todayKey();
+    const switching = get().day !== day;
+    set({
+      day,
+      loading: true,
+      error: null,
+      // 换一天时先清掉旧日的正文/待办，避免加载中把昨天的内容画到今天标题下。
+      ...(switching ? { diary: null, todos: [], week: [] } : {}),
+    });
     try {
       const [diary, weekEntries, todos] = await Promise.all([
         todayDiaryGet(day),
         todayDiaryWeek(start, end),
-        todayTodoList(day),
+        todayTodoList(day, shouldCarry),
       ]);
       set({ diary, week: buildWeek(weekEntries, cells), todos, loading: false });
     } catch (cause) {

@@ -13,7 +13,7 @@ import {
 } from "../settings-ui";
 
 /**
- * 备忘录与英语角（二级）：百炼 Key 入口 + 录音保留与占用空间。
+ * 日记与英语角（二级）：百炼 Key 入口 + 录音保留与占用空间。
  * Key 本身的配对与粘贴放在三级页，这里只显示状态。
  */
 export function MemoWordsSettingsPage() {
@@ -34,11 +34,11 @@ export function MemoWordsSettingsPage() {
 
   return (
     <SettingsSubPage
-      title="备忘录与英语角"
+      title="日记与英语角"
       backLabel="返回设置"
       onBack={() => setSettingsRoute("root")}
     >
-      <PageIntro>备忘录整理和英语角解释，都要用同一把百炼 Key。</PageIntro>
+      <PageIntro>「说一段」的整理和英语角解释，都要用同一把百炼 Key。</PageIntro>
 
       <div className="flex flex-col gap-5">
         <div>
@@ -49,7 +49,7 @@ export function MemoWordsSettingsPage() {
               description={
                 keyConfigured
                   ? `已配置 · ${key?.keyMasked ?? ""}`
-                  : "还没有配置，备忘录和英语角用不了"
+                  : "还没有配置，日记和英语角用不了"
               }
               attention={!keyConfigured}
               onClick={() => setSettingsRoute("bailian-key")}

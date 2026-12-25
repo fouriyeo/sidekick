@@ -1444,8 +1444,9 @@ export function todayDiaryWeek(start: string, end: string): Promise<DiaryDay[]> 
   return invoke<DiaryDay[]>(COMMANDS.todayDiaryWeek, { start, end });
 }
 
-export function todayTodoList(day: string): Promise<TodoItem[]> {
-  return invoke<TodoItem[]>(COMMANDS.todayTodoList, { day });
+/** `carry` 为 true 时才把更早的未完成待办迁到 day；浏览历史日务必传 false。 */
+export function todayTodoList(day: string, carry = false): Promise<TodoItem[]> {
+  return invoke<TodoItem[]>(COMMANDS.todayTodoList, { day, carry });
 }
 
 export function todayTodoAdd(day: string, text: string): Promise<TodoItem> {
