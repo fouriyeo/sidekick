@@ -18,8 +18,8 @@
 | 语音输入：百炼云端流式 ASR（唯一）→ 写剪贴板 + 合成 Cmd+V（粘贴成功后清空系统剪贴板，D158）；顶部胶囊实时显示转写文字（D157）；结果卡手动「回车 / 清空」；语音页产品重设计（因果主卡 + 专有名词卡[热词 chips + 补充说明可选折叠、空态可一键填入模板 D156] + 折叠连接/次要 + 原始请求披露口；无系统提示词，D153） | ✅ 真机验证（完整矩阵待补）；D153 重设计代码完成（UI 验收待） | [prd/mic/INDEX.md](./prd/mic/INDEX.md) · [engineering/asr-cloud-bailian.md](./engineering/asr-cloud-bailian.md) |
 | 键盘快捷键与多源麦克风路由：桌面全局快捷键（默认按一下右 Command）支持「自动优先（手机 > 外接耳机/麦 > 电脑内置）」与「固定设备」，手机实时上报 `ready` 实现 0ms 本地降级，macOS 原生 CoreAudio / AudioQueue 采集，HUD 显示极短来源名 | 🚧 代码完成 + Rust/前端单测通过；macOS 首次麦克风权限、耳机热插拔、打包 `Info.plist` 与手机切后台 0ms 降级待真机验收（D154） | [prd/mic/INDEX.md](./prd/mic/INDEX.md) · [engineering/audio-pipeline.md](./engineering/audio-pipeline.md) |
 | 键盘遥控「后台待命」：手机切到别的 App/锁屏后，Mac 快捷键仍能开麦；microphone FGS + 常驻通知 + 原生 PCM 回传 | ✅ 代码完成 + 真机通过：切后台+锁屏、模拟桌面 `mic.remote`、音频非静音、60s timeout、通知停止 marker、F8 热键触发、桌面转写/插入（5s/84 tokens）；断线保活/自动重连与 `start_timeout` 复位已补（D146）；右 Command（合成 flagsChanged）已验；通知按钮实点、OEM 待验 | [engineering/keyboard-remote-mic.md](./engineering/keyboard-remote-mic.md) · [engineering/background-recording.md](./engineering/background-recording.md) |
-| 统一日记（D167）：手机/桌面各一个入口，按天聚合「日记正文 + 待办 + 记录」；记录来源为说一段（voice）与连续记录（ambient），共享 DiaryRecord 读模型 | 🚧 代码完成 + 自动测试通过；手机 UI 需真机回归（设备不在手边）。底层 memo/always_on/today.db 管道未合并；**ambient 仍只存手机、桌面正文/待办仍不上手机**（跨端同步未统一） | [prd/diary/INDEX.md](./prd/diary/INDEX.md) · [engineering/diary.md](./engineering/diary.md) · [decisions.md](./decisions.md)（D167） |
-| 语音备忘录（管道）：手机前台录音 → 分段转写 → LLM 归类 → 本地 rusqlite；电脑只读镜像 + 6 位码配对。现为日记的 `voice` 来源 | 管道沿用；入口并入统一日记页（D167）；真机验收待 |
+| 统一日记（D167）：手机/桌面各一个入口，按天聚合「日记正文 + 待办 + 记录」；记录来源为说一段（voice）与连续记录（ambient），共享 DiaryRecord 读模型 | ✅ 自动测试通过；**真机 UI 回归通过（2026-12-25，RMX3370 / Android 13，debug 重签覆盖安装）**：顶栏单入口、日历周/月、空日/回到今天、连续记录 开始/暂停/继续/结束、说一段 隐私告知→保存→整理→详情→删除、镜像同步（重新配对后）与删除墓碑、浅/深主题、返回层级；发现并修复连续记录卡头部 360dp 换行。未复测：TalkBack、按住/上滑取消手势、320 实机、转写/声纹按钮实点。底层 memo/always_on/today.db 管道未合并；**ambient 仍只存手机、桌面正文/待办仍不上手机**（跨端同步未统一） | [prd/diary/INDEX.md](./prd/diary/INDEX.md) · [engineering/diary.md](./engineering/diary.md) · [decisions.md](./decisions.md)（D167） |
+| 语音备忘录（管道）：手机前台录音 → 分段转写 → LLM 归类 → 本地 rusqlite；电脑只读镜像 + 6 位码配对。现为日记的 `voice` 来源 | 管道沿用；入口并入统一日记页（D167）；2026-12-25 真机说一段→整理完成→详情→删除、镜像同步与删除墓碑通过（**LAN 已连接 ≠ 镜像已配对**，配对失效需重新配对，见 pitfalls §32） |
 | 连续记录（D166 先导版，原全天录音）：闲置 Android 手机常驻录音 → 能量 VAD 只存人声 → 30 min 上限分片/恢复 → 手机直连百炼 ASR → 按天时间线；端侧 CAM++ 声纹试点（仅「疑似我/待确认」，阈值未校准）。D167 起为日记的 `ambient` 来源 | 🚧 先导版通宵实现（2026-12-25）：真机已验证启动/锁屏继续/暂停继续/停止/崩溃恢复/本地播放/ASR/声纹注册分析（debug APK，未发布）；**锁屏+AC 4 h 4 min soak 通过本轮场景**（同一 pid/服务全程、1 文件 13.46 s、WAV 头正确），但 8 h/未插电/真实 30 min/他人声纹/通知按钮/来电/蓝牙麦等未验证矩阵见 [技术方案 §12](./engineering/always-on-trial.md)；**不是 PRD 全量验收通过** | [prd/always-on-trial/INDEX.md](./prd/always-on-trial/INDEX.md) · [engineering/always-on-trial.md](./engineering/always-on-trial.md) · [decisions.md](./decisions.md)（D166） |
 | 英语角（生词本）：记录 → 百炼 qwen3.8-flash 解释 → 词库造句；桌面 ⌘5 + 手机全屏页 + 局域网双向同步 | ✅ 代码完成（浏览器 QA 通过；真机双向同步已验证；账单对账待补） |
 | 英语角语音朗读：qwen-audio-3.1-tts-plus（单词/例句/造句句）→ 本地 mp3 缓存 → 双端播放；桌面失败回退系统 `say` | ✅ 真机验证（首次 1–2s、缓存命中 0 请求、按字符记账） | [prd/english-corner/INDEX.md](./prd/english-corner/INDEX.md) · [engineering/english-corner.md](./engineering/english-corner.md#55-语音合成qwen-audio-31-tts-plus) | [prd/english-corner/INDEX.md](./prd/english-corner/INDEX.md) · [engineering/english-corner.md](./engineering/english-corner.md) | [prd/memo/INDEX.md](./prd/memo/INDEX.md) · [engineering/memo-pipeline.md](./engineering/memo-pipeline.md) |
@@ -79,8 +79,8 @@
 
 ### P0（收口本轮）
 
-- 统一日记真机回归：说一段 + 连续记录在同一个日记页（日历/切日/时间线正序、互斥、录音条 C 手势、TalkBack、320×720、连续记录控制/转写/删除/声纹试点）；以及原备忘录的配对/镜像同步。
-- 桌面日记页真窗口目检：左日历 + 右（正文编辑/待办/记录）布局、只读详情播放、1180/960 浅深。
+- 统一日记真机回归：已过 2026-12-25 核心项（日历/切日/空日/回到今天、时间线正序、连续记录控制与删除、说一段全链路、镜像同步/删除、浅深主题、返回键）。仍待补：录音条按住/上滑取消与 TalkBack、320×720 实机、转写/声纹按钮的真机点按（均为原管道既有能力，本轮未重测）。
+- 桌面日记页真窗口目检：左日历 + 右（正文编辑/待办/记录）布局、只读详情播放、1180/960 浅深；浏览器 QA 已过，新的桌面包已安装并运行、手机已重连，窗口目检未做（CUA 授权请求超时）。
 - AI 联动真机与隐私验收；桌面真窗口与菜单栏人工目检（含 D120 面板玻璃）。
 - 用量账本对账与价格降级路径；语音 60s / 断连 / 密码框 / 辅助功能矩阵。
 - 英语角：真机双向同步已验（桌面 → 手机快照、手机离线新增 → 联网补推）；剩余：删除传播与断网重试的 UI 级走查、桌面 1180/960 深浅目检、模型账单对账。

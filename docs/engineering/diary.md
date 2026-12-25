@@ -117,4 +117,6 @@ type DiaryRecord = {
 - `pnpm typecheck`、`pnpm lint`、`pnpm test`（含新增 `shared/lib/diary.test.ts`、`mobile/features/diary/diary-page.test.tsx`、`desktop/pages/diary-page.test.tsx`）、`pnpm build`。
 - `cargo test --lib`：`today::db` 新增 `todo_list_without_carry_never_moves_undone_items`，并更新原 carry 测试。
 - `node scripts/check-docs.mjs`、`node scripts/check-boundaries.mjs`。
-- 因手机不在手边，本轮**未做真机回归**；Android 原生服务、Kotlin 代码未改。手机 UI 变更只有 Vitest/jsdom 与（可选的）浏览器 mock QA 覆盖，真机触摸/手势/声纹/转写需等设备回来补验。
+- **真机回归（2026-12-25 晚，RMX3370 / Android 13）**：debug APK 同证书重签覆盖安装（数据保留）；真实触摸/滑动/返回键验证了顶栏单入口、周/月日历、空日与回到今天、连续记录 开始/暂停/继续/结束、说一段（隐私告知→保存→整理→详情→删除）、设置文案、浅/深主题、时间线滚动与底部布局。说一段（1:06）经重新配对后镜像到桌面并同步删除墓碑。发现并修复连续记录卡在 360 dp 下被「上次：手动结束」挤换行的头部布局：头部三段 `whitespace-nowrap`，上次原因挪到说明下独立一行（重打包真机复测）。测试创建的 1 条说一段与 3 个连续记录分片已删除，恢复原有 11 条分片。
+- **镜像配对注意**：LAN 显示已连接不代表说一段已配对；覆盖安装/清数据/换机后需确认 `memo_key_status.paired`，未配对时 `memo_sync_now` 静默返回（见 pitfalls §32）。本轮真机走查时旧配对已失效，重新配对后同步恢复。
+- 手机真机未复测：TalkBack、录音条按住/上滑取消手势、320 dp 实机、转写/声纹按钮实点；这些能力沿用旧管道，本轮未改其内部实现。桌面新包已安装并运行、手机已重连；桌面窗口目检未做（CUA 授权超时），浏览器 QA 已过。

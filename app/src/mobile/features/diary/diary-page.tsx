@@ -639,21 +639,18 @@ export function DiaryPage() {
             <span
               aria-hidden="true"
               className={cn(
-                "inline-block size-2 rounded-full",
+                "inline-block size-2 shrink-0 rounded-full",
                 stateDotClass(state),
                 state === "recording" && "motion-safe:animate-pulse",
               )}
             />
-            <span className="text-[14px] leading-[20px] font-medium text-foreground">连续记录</span>
-            <span className="text-[12px] leading-[17px] text-muted-foreground">
+            <span className="shrink-0 text-[14px] leading-[20px] font-medium whitespace-nowrap text-foreground">
+              连续记录
+            </span>
+            <span className="text-[12px] leading-[17px] whitespace-nowrap text-muted-foreground">
               {stateLabel(state)}
             </span>
-            {state === "idle" && live?.stopReason && (
-              <span className="truncate text-[11px] text-muted-foreground">
-                · 上次：{ALWAYS_ON_STOP_REASON_LABEL[live.stopReason] ?? live.stopReason}
-              </span>
-            )}
-            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+            <span className="ml-auto shrink-0 text-[11px] whitespace-nowrap text-muted-foreground">
               只存人声 · 锁屏继续
             </span>
           </div>
@@ -663,6 +660,11 @@ export function DiaryPage() {
               <p className="mt-2 text-[12px] leading-[18px] text-muted-foreground">
                 原「全天录音」。点开始后在通知栏或锁屏也可暂停/继续/结束；安静时自动丢弃，不上传。
               </p>
+              {live?.stopReason && (
+                <p className="mt-1 text-[11px] leading-[16px] text-muted-foreground">
+                  上次：{ALWAYS_ON_STOP_REASON_LABEL[live.stopReason] ?? live.stopReason}
+                </p>
+              )}
               <button
                 type="button"
                 disabled={busyNow || recording}

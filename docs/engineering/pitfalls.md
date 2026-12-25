@@ -326,3 +326,9 @@ owner: engineering
 - 症状：在按天的日记页点开昨天，昨天突然多出前几天的未完成待办（`carriedFrom` 指向更早日期），或切换日期瞬间把上一日的日记正文、待办显示在新日期标题下。
 - 原因：`today_todo_list(day)` 原来把「把 `day` 之前的未完成待办迁到 `day`」当作默认副作用；旧调用方（今天页）永远只请求今天，所以从未暴露。新加的按天页面把同一个命令用于任意历史日，读操作变成了写操作。另 `useTodayStore.load(day)` 在 fetch 返回前只改 `day`，不清旧 `diary/todos/week`。
 - 正确做法：把迁移做成**显式** `carry: bool`；前端默认 `carry = day === todayKey()`，只有今天页/回到今天才为 true；历史日永远 false。store 换日时先清空旧日内容，再加载；后端单测覆盖「历史日只读不迁移」+ Tauri 签名显式传参。产品上：日记正文、待办、记录都是按天读，**浏览日期不得产生任何写入**。
+
+## 32. 手机「已连接电脑」但说一段不同步：LAN 连接 ≠ 日记镜像配对（2026-12-25 真机）
+
+- 症状：宠物页顶栏显示「已连接 · 局域网」；说一段保存并整理完成，但条目一直带「还没同步到电脑」小圆点，`memo_sync_pending` 为 1，桌面 `~/.sidekick/sidekick.db` 没有新行。
+- 原因：备忘录镜像另有一套配对凭据：手机 `memo/secure.json` 的 `deviceId` + `token`，与桌面 `~/.sidekick/memo_devices.json` 中 `deviceId` 对应的 `tokenHash`。它和 LAN WS 的 `pairing.json`/设备 token 是两套东西；覆盖安装、清数据、换机/重置后可能 LAN 能连但 `memo_key_status.paired=false`，`memo_sync_now` 未配对时静默返回不报错。本轮真机就遇到旧手机 deviceId 与桌面设备表不一致（phone 的 token 为 null）。
+- 正确做法：真机验收先查 `memo_key_status.paired`；未配对在手机 设置→日记与英语角→百炼 Key→「从电脑配对」，桌面 语音→手机日记 生成 6 位码完成配对。配对后再「说一段」→切后台/回前台触发同步→确认手机 `synced=true` 且桌面 DB 有该行（删除时看墓碑）。不要把「已连接 · 局域网」当作镜像同步已通的证据。

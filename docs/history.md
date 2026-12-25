@@ -308,3 +308,12 @@
 - 代码：新增 `protocol/diary.ts`、`shared/lib/diary.ts`（DiaryRecord 适配 + 按天合并/计数/正序）与 3 组单测；手机新增 `mobile/features/diary/`（统一页面 + 计数日历 + 连续记录分片卡），删 `memo-page`、`always-on-page`、`memo-calendar-view`；桌面新增 `desktop/pages/diary-page.tsx` + `features/diary/diary-calendar-panel.tsx`，删旧 `memo-page` 与旧日历；`today_todo_list` 增加显式 `carry`，历史日不再迁移待办（pitfalls §31）；手机/桌面文案去「备忘录」；dev mock 补 `always_on_home` 空态；`qa-memo`/`qa-desktop-ios` 标签同步。
 - 明确未统一：`memo` SQLite、`always_on` 文件账本、`today.db` 三套存储与既有管道保持不动；`ambient` 只在手机、桌面正文/待办不在手机，没有新增跨端同步；语音日记 Gate 0 / 自动认我 / 第一人称成文未启用。见 [engineering/diary.md](./engineering/diary.md) §6。
 - 验证：`pnpm typecheck` / `lint`（369 文件）/ `test`（133 文件、1051 用例）/ `build`；`cargo test --lib` 351 passed（新增 `todo_list_without_carry_never_moves_undone_items`）；`check-docs` / `check-boundaries`；`qa-desktop-ios --no-shots`（72 张截图，无溢出/console error）；`qa-memo` 14 个布局用例通过（390/320、周/月、浅深、无溢出/console error）。`qa-memo` 最后的 C 双模 headless 录音交互在旧提交 `2bd400a` 上同样卡在「正在打开麦克风」，属本机 headless 环境既有问题，非本次回归。**手机不在手边，本轮未做真机回归**；手机 UI 仅 jsdom + 浏览器 mock 验证，真机触摸/手势/原生录音与连续记录联调待设备回来后补验。
+
+## 2026-12-25 晚 · D167 统一日记：真机打包、安装与 UI 回归
+
+- 手机包：`scripts/build-android.sh` 构建 debug APK（381 MB）→ 按 pitfalls §30 `zip -d 'META-INF/*'` → `zipalign` → 用 `~/.sidekick/android-release.jks` 重签为 247 MB → `adb install -r -d`（RMX3370 / Android 13；versionCode 1000 / 0.1.0，保留数据与 11 条历史连续记录分片）。桌面：`scripts/package-desktop.sh`（23 MB DMG）→ 备份旧 `/Applications/Sidekick.app` 后安装启动（0.1.0，47810/47815 正常）→ 手机自动重连「已连接 · 局域网」。
+- 镜像配对：发现 LAN 已连接但手机 `memo_key_status.paired=false`、说一段为 `synced=false`（`memo_sync_pending=1`），桌面 `~/.sidekick/sidekick.db` 没有新行；重新建立手机↔桌面的备忘录配对（phone `memo/secure.json` token + deviceId ↔ 桌面 `memo_devices.json` tokenHash）并重启两端后，1:06 说一段同步到桌面，删除墓碑也同步；新增 pitfalls §32。
+- 真机 UI 走查（adb + WebView CDP，真实触摸/滑动/Android 返回键）：宠物顶栏只有「日记/用量/英语角」；日记页周/月日历、空日、回到今天、同一天时间线、连续记录 开始→暂停→继续→结束→「上次：手动结束」、说一段（首次隐私告知新文案→轻点锁定→结束保存→整理为「我那个」→详情→删除→后台/前台同步/删除墓碑）、声纹试点区、设置「日记与英语角」「百炼 Key（返回日记与英语角）」、浅/深主题跟随系统；360 dp 无横向溢出，底部录音条不遮内容。
+- 发现并修复：连续记录卡在出现「上次：手动结束」后，头部标题/状态在 360 dp 被挤成两行、原因被截断。改为头部三段 nowrap + 上次原因单独一行；重打包/重签/覆盖安装后真机复测单行正常（截图 `artifacts/device-qa/20261225-210723-diary-after-fix.png`）。
+- 清理：删除本次测试创建的 1 条说一段（桌面墓碑同步）与 3 个连续记录测试分片（20:39 / 20:41 / 21:05），手机恢复原有 11 条连续记录、0 条说一段；保留百炼 Key 与配对；App 回到宠物页且已连接。
+- 证据：`artifacts/device-qa/20261225-203819-diary-scrolled-bottom.png`（底部布局）、`20261225-210723-diary-after-fix.png`（修复后头部）、`20261225-211226-diary-light-theme.png`（浅色）、`20261225-205212-diary-memo-detail.png`（记录详情）等；真机截图不入库。未复测：TalkBack、按住/上滑取消手势、320 实机、转写/声纹按钮实点、桌面窗口目检。
