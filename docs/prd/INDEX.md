@@ -15,6 +15,7 @@ children:
   - today/INDEX.md
   - playground/INDEX.md
   - voice-diary/INDEX.md
+  - always-on-trial/INDEX.md
 ---
 
 # 功能需求分支
@@ -34,6 +35,7 @@ children:
 | 英语角 | 生词本：记录 → AI 解释 → 用我的词造句；桌面 ⌘7 + 手机全屏页 + 局域网双向同步 | 代码完成，真机/QA 待验收 | [english-corner/INDEX.md](./english-corner/INDEX.md) |
 | 今天（工作台首页） | 桌面默认页：备忘 / 待办 / 日记 / 英语四卡 + ⌘K 搜索 + 侧栏 AI 行；工具快捷键不重排 | 代码完成，浏览器 QA/真窗口目检待补 | [today/INDEX.md](./today/INDEX.md) |
 | 玩法（候选池） | 非主线的趣味小功能集合；K歌/人声扩音为首个候选 | 方案已存，未开发/未排期 | [playground/INDEX.md](./playground/INDEX.md) |
+| 全天录音（先导版） | 闲置手机 + Mic Mini 蓝牙：手点开始 → 锁屏后台录 → 手动暂停/继续/结束 → **只存 VAD 人声片段（30min/文件）→ 手机独立调百炼转写 → 声纹识别（我/他人/待确认，多条件+增量）+ 他人声纹长期标定**；不做 Gate 0 正式验收 | 需求方案定稿 v0.6（2026-12-24），待技术拆解 | [always-on-trial/INDEX.md](./always-on-trial/INDEX.md) |
 
 ## Gate 0 研究（未进入本期）
 

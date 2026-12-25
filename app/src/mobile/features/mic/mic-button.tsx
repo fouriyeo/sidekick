@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { alwaysOnBusyNow } from "@/mobile/features/always-on/always-on-store";
 import { useConnectionStore } from "@/mobile/features/connect/connection-store";
 import { createHaptics } from "@/mobile/features/pet/haptics";
 import { usePetStore } from "@/mobile/features/pet/pet-store";
@@ -279,6 +280,10 @@ export function MicButton({
         livePhase === "listening" ||
         livePhase === "processing"
       ) {
+        return { ok: false, code: "busy" };
+      }
+      if (alwaysOnBusyNow()) {
+        if (!remote) showHint("全天录音进行中，请先在「全天录音」页结束录音。");
         return { ok: false, code: "busy" };
       }
       if (!active) {

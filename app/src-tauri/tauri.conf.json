@@ -30,6 +30,7 @@
           "$HOME/.sidekick/memos/**",
           "$HOME/.sidekick/word_audio/**",
           "$APPDATA/memo/**",
+          "$APPDATA/always_on/**",
           "$APPDATA/word/**"
         ]
       }

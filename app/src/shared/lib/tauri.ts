@@ -1,6 +1,13 @@
 import { exit, onBackButtonPress } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  type AlwaysOnEventPayload,
+  type AlwaysOnHome,
+  type AlwaysOnLive,
+  type AlwaysOnPermissionResult,
+  isAlwaysOnEvent,
+} from "@/protocol/always-on";
 import { type DiscoveredServer, isDiscoveredServer } from "@/protocol/discovery";
 import {
   type AppendResult,
@@ -411,6 +418,18 @@ const COMMANDS = {
   wordSyncNow: "word_sync_now",
   wordTts: "word_tts",
   wordExportMarkdown: "word_export_markdown",
+  alwaysOnPrepare: "always_on_prepare",
+  alwaysOnStart: "always_on_start",
+  alwaysOnPause: "always_on_pause",
+  alwaysOnResume: "always_on_resume",
+  alwaysOnStop: "always_on_stop",
+  alwaysOnLive: "always_on_live",
+  alwaysOnHome: "always_on_home",
+  alwaysOnTranscribe: "always_on_transcribe",
+  alwaysOnDelete: "always_on_delete",
+  alwaysOnOpenBatterySettings: "always_on_open_battery_settings",
+  alwaysOnVoiceprintEnroll: "always_on_voiceprint_enroll",
+  alwaysOnVoiceprintAnalyze: "always_on_voiceprint_analyze",
 } as const;
 
 const EVENTS = {
@@ -426,6 +445,7 @@ const EVENTS = {
   hotkeyTested: "hotkey-tested",
   micRoutingChanged: "mic-routing-changed",
   micHud: "mic-hud",
+  alwaysOn: "always-on",
 } as const;
 
 type Listener<T> = (payload: T) => void;
@@ -497,6 +517,7 @@ const hotkeyChangedChannel = createEventChannel(EVENTS.hotkeyChanged);
 const hotkeyTestedChannel = createEventChannel(EVENTS.hotkeyTested);
 const micRoutingChangedChannel = createEventChannel(EVENTS.micRoutingChanged);
 const micHudChannel = createEventChannel(EVENTS.micHud);
+const alwaysOnChannel = createEventChannel(EVENTS.alwaysOn);
 
 export async function getAppRole(): Promise<AppRole> {
   const role = await invoke<string>(COMMANDS.appRole);
@@ -1458,4 +1479,73 @@ export function checkUpdate(): Promise<UpdateInfo> {
 /** 打开系统浏览器下载新版；原生层只放行 github.com 的 https 链接。 */
 export function openExternalUrl(url: string): Promise<void> {
   return invoke<void>(COMMANDS.openExternalUrl, { url });
+}
+
+// ── 全天录音先导版（手机端）────────────────────────────────────────────────
+
+/** 申请麦克风 + 通知权限（不启动录音）；用户拒绝时返回对应布尔值。 */
+export function alwaysOnPrepare(): Promise<AlwaysOnPermissionResult> {
+  return invoke<AlwaysOnPermissionResult>(COMMANDS.alwaysOnPrepare);
+}
+
+/** 开始常驻录音；失败时 reject 为可直接展示的中文原因。 */
+export function alwaysOnStart(): Promise<AlwaysOnLive> {
+  return invoke<AlwaysOnLive>(COMMANDS.alwaysOnStart);
+}
+
+export function alwaysOnPause(): Promise<AlwaysOnLive> {
+  return invoke<AlwaysOnLive>(COMMANDS.alwaysOnPause);
+}
+
+export function alwaysOnResume(): Promise<AlwaysOnLive> {
+  return invoke<AlwaysOnLive>(COMMANDS.alwaysOnResume);
+}
+
+export function alwaysOnStop(): Promise<AlwaysOnLive> {
+  return invoke<AlwaysOnLive>(COMMANDS.alwaysOnStop);
+}
+
+/** 只取实时状态（轮询用，不读整个账本）。 */
+export function alwaysOnLive(): Promise<AlwaysOnLive> {
+  return invoke<AlwaysOnLive>(COMMANDS.alwaysOnLive);
+}
+
+/** 页面总览：实时状态 + 按会话/分片分组的账本 + 百炼 Key 状态。 */
+export function alwaysOnHome(): Promise<AlwaysOnHome> {
+  return invoke<AlwaysOnHome>(COMMANDS.alwaysOnHome);
+}
+
+/** 把选中的已封口分片加入转写队列；`force` 为 true 时重新转写已完成的段。 */
+export function alwaysOnTranscribe(chunkIds: string[], force = false): Promise<number> {
+  return invoke<number>(COMMANDS.alwaysOnTranscribe, { chunkIds, force });
+}
+
+/** 删除分片（音频 + 转写 + 账本记录）；返回实际删除数量。 */
+export function alwaysOnDelete(chunkIds: string[]): Promise<number> {
+  return invoke<number>(COMMANDS.alwaysOnDelete, { chunkIds });
+}
+
+export function alwaysOnOpenBatterySettings(): Promise<{ ok: boolean; code?: string }> {
+  return invoke<{ ok: boolean; code?: string }>(COMMANDS.alwaysOnOpenBatterySettings);
+}
+
+/** 转写队列进度事件（单飞队列每次更新都会发）。 */
+export function subscribeAlwaysOn(handler: (event: AlwaysOnEventPayload) => void): Unsubscribe {
+  return alwaysOnChannel((payload) => {
+    if (isAlwaysOnEvent(payload)) handler(payload);
+  });
+}
+
+/** 端侧声纹试点：用私有目录里的注册样本生成「我的声纹」模板（本机计算，不上传）。 */
+export function alwaysOnVoiceprintEnroll(): Promise<{
+  ok: boolean;
+  enrolled: number;
+  skipped: number;
+}> {
+  return invoke(COMMANDS.alwaysOnVoiceprintEnroll);
+}
+
+/** 端侧声纹试点：对选中的已封口分片做分析；空数组表示全部已封口分片。返回分析数量。 */
+export function alwaysOnVoiceprintAnalyze(chunkIds: string[]): Promise<number> {
+  return invoke<number>(COMMANDS.alwaysOnVoiceprintAnalyze, { chunkIds });
 }

@@ -1,7 +1,15 @@
 #!/usr/bin/env node
 // 修补 `pnpm tauri android init` 生成的 Android 工程：manifest 权限与竖屏方向、
-// MainActivity 的局域网运行时授权。`gen/` 不入库，每次初始化都需重新执行本脚本。
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// MainActivity 的局域网运行时授权，并同步全天录音 Kotlin/sherpa 声纹源码、原生库与模型。
+// `gen/` 不入库，每次初始化都需重新执行本脚本。
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,6 +41,47 @@ const androidSources = [
     name: "RemoteMicService.kt",
     source: resolve(repoRoot, "app/src-tauri/mobile/android/RemoteMicService.kt"),
     target: resolve(androidRoot, "java/dev/sidekick/app/RemoteMicService.kt"),
+  },
+  {
+    name: "AlwaysOnStorage.kt",
+    source: resolve(repoRoot, "app/src-tauri/mobile/android/AlwaysOnStorage.kt"),
+    target: resolve(androidRoot, "java/dev/sidekick/app/AlwaysOnStorage.kt"),
+  },
+  {
+    name: "AlwaysOnRecorderService.kt",
+    source: resolve(repoRoot, "app/src-tauri/mobile/android/AlwaysOnRecorderService.kt"),
+    target: resolve(androidRoot, "java/dev/sidekick/app/AlwaysOnRecorderService.kt"),
+  },
+  {
+    name: "AlwaysOnRecorderPlugin.kt",
+    source: resolve(repoRoot, "app/src-tauri/mobile/android/AlwaysOnRecorderPlugin.kt"),
+    target: resolve(androidRoot, "java/dev/sidekick/app/AlwaysOnRecorderPlugin.kt"),
+  },
+  {
+    name: "AlwaysOnVoiceprint.kt",
+    source: resolve(repoRoot, "app/src-tauri/mobile/android/AlwaysOnVoiceprint.kt"),
+    target: resolve(androidRoot, "java/dev/sidekick/app/AlwaysOnVoiceprint.kt"),
+  },
+  {
+    name: "Speaker.kt (sherpa-onnx kotlin-api)",
+    source: resolve(repoRoot, "app/src-tauri/mobile/sherpa/kotlin-api/Speaker.kt"),
+    target: resolve(androidRoot, "java/com/k2fsa/sherpa/onnx/Speaker.kt"),
+  },
+  {
+    name: "SpeakerEmbeddingExtractorConfig.kt (sherpa-onnx kotlin-api)",
+    source: resolve(
+      repoRoot,
+      "app/src-tauri/mobile/sherpa/kotlin-api/SpeakerEmbeddingExtractorConfig.kt",
+    ),
+    target: resolve(
+      androidRoot,
+      "java/com/k2fsa/sherpa/onnx/SpeakerEmbeddingExtractorConfig.kt",
+    ),
+  },
+  {
+    name: "OnlineStream.kt (sherpa-onnx kotlin-api)",
+    source: resolve(repoRoot, "app/src-tauri/mobile/sherpa/kotlin-api/OnlineStream.kt"),
+    target: resolve(androidRoot, "java/com/k2fsa/sherpa/onnx/OnlineStream.kt"),
   },
 ];
 
@@ -90,6 +139,22 @@ if (!text.includes('android:name=".RemoteMicService"')) {
     changed = true;
   } else {
     console.warn("AndroidManifest 缺少 </application>，跳过 RemoteMicService 注入。");
+  }
+}
+
+// 全天录音先导版：microphone 类型前台服务；停止与任务分离，划掉任务不打断，重启不自动恢复。
+const alwaysOnService = `
+        <service
+            android:name=".AlwaysOnRecorderService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />`;
+if (!text.includes('android:name=".AlwaysOnRecorderService"')) {
+  if (text.includes("</application>")) {
+    text = text.replace(/(\n\s*<\/application>)/, `${alwaysOnService}$1`);
+    changed = true;
+  } else {
+    console.warn("AndroidManifest 缺少 </application>，跳过 AlwaysOnRecorderService 注入。");
   }
 }
 
@@ -183,3 +248,39 @@ function syncAndroidSources() {
 
 syncAndroidSources();
 patchMainActivity();
+
+/**
+ * 端侧声纹试点：sherpa-onnx arm64 原生库 + CAM++ ONNX 模型。
+ * 原生库进 jniLibs；模型进 assets，首次使用由 AlwaysOnVoiceprint 复制到私有目录再加载。
+ * 大文件若不在工作区，运行 `scripts/fetch-sherpa-voiceprint.sh` 重新拉取（附 SHA-256 校验）。
+ */
+const sherpaRoot = resolve(repoRoot, "app/src-tauri/mobile/sherpa");
+const sherpaNativeDir = resolve(androidRoot, "jniLibs/arm64-v8a");
+const sherpaAssetDir = resolve(androidRoot, "assets");
+for (const lib of ["libonnxruntime.so", "libsherpa-onnx-jni.so"]) {
+  const source = resolve(sherpaRoot, "jniLibs/arm64-v8a", lib);
+  const target = resolve(sherpaNativeDir, lib);
+  if (!existsSync(source)) {
+    console.warn(`缺少 ${source}，跳过 ${lib}；声纹试点将无法加载原生库。`);
+    continue;
+  }
+  mkdirSync(sherpaNativeDir, { recursive: true });
+  if (existsSync(target) && statSync(target).size === statSync(source).size) continue;
+  copyFileSync(source, target);
+  console.log(`已同步 ${lib} → jniLibs/arm64-v8a/`);
+}
+const sherpaModel = "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx";
+const sherpaModelSource = resolve(sherpaRoot, "models", sherpaModel);
+const sherpaModelTarget = resolve(sherpaAssetDir, sherpaModel);
+if (existsSync(sherpaModelSource)) {
+  mkdirSync(sherpaAssetDir, { recursive: true });
+  if (
+    !existsSync(sherpaModelTarget) ||
+    statSync(sherpaModelTarget).size !== statSync(sherpaModelSource).size
+  ) {
+    copyFileSync(sherpaModelSource, sherpaModelTarget);
+    console.log(`已同步 ${sherpaModel} → assets/`);
+  }
+} else {
+  console.warn(`缺少 ${sherpaModelSource}，跳过声纹模型复制。`);
+}

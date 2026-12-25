@@ -1,6 +1,6 @@
 # 项目状态
 
-最后更新：2026-12-19
+最后更新：2026-12-25
 
 > 当前快照（能跑什么 / 待验收 / 技术债 / 下一步）。逐日变更见 [history.md](./history.md)，关键取舍见 [decisions.md](./decisions.md)，回归测试见 [engineering/quality.md](./engineering/quality.md#8)。
 
@@ -19,6 +19,7 @@
 | 键盘快捷键与多源麦克风路由：桌面全局快捷键（默认按一下右 Command）支持「自动优先（手机 > 外接耳机/麦 > 电脑内置）」与「固定设备」，手机实时上报 `ready` 实现 0ms 本地降级，macOS 原生 CoreAudio / AudioQueue 采集，HUD 显示极短来源名 | 🚧 代码完成 + Rust/前端单测通过；macOS 首次麦克风权限、耳机热插拔、打包 `Info.plist` 与手机切后台 0ms 降级待真机验收（D154） | [prd/mic/INDEX.md](./prd/mic/INDEX.md) · [engineering/audio-pipeline.md](./engineering/audio-pipeline.md) |
 | 键盘遥控「后台待命」：手机切到别的 App/锁屏后，Mac 快捷键仍能开麦；microphone FGS + 常驻通知 + 原生 PCM 回传 | ✅ 代码完成 + 真机通过：切后台+锁屏、模拟桌面 `mic.remote`、音频非静音、60s timeout、通知停止 marker、F8 热键触发、桌面转写/插入（5s/84 tokens）；断线保活/自动重连与 `start_timeout` 复位已补（D146）；右 Command（合成 flagsChanged）已验；通知按钮实点、OEM 待验 | [engineering/keyboard-remote-mic.md](./engineering/keyboard-remote-mic.md) · [engineering/background-recording.md](./engineering/background-recording.md) |
 | 语音备忘录：手机前台录音 → 分段转写 → LLM 归类 → 本地 rusqlite；电脑只读镜像 + 6 位码配对 | ✅ 代码完成（真机验收待） |
+| 全天录音先导版（D166）：闲置 Android 手机常驻录音 → 能量 VAD 只存人声 → 30 min 上限分片/恢复 → 手机直连百炼 ASR → 影子日记草稿；端侧 CAM++ 声纹试点（仅「疑似我/待确认」，阈值未校准） | 🚧 先导版通宵实现（2026-12-25）：真机已验证启动/锁屏继续/暂停继续/停止/崩溃恢复/本地播放/ASR/声纹注册分析（debug APK，未发布）；**锁屏+AC 4 h 4 min soak 通过本轮场景**（同一 pid/服务全程、1 文件 13.46 s、WAV 头正确），但 8 h/未插电/真实 30 min/他人声纹/通知按钮/来电/蓝牙麦等未验证矩阵见 [技术方案 §12](./engineering/always-on-trial.md)；**不是 PRD 全量验收通过** | [prd/always-on-trial/INDEX.md](./prd/always-on-trial/INDEX.md) · [engineering/always-on-trial.md](./engineering/always-on-trial.md) · [decisions.md](./decisions.md)（D166） |
 | 英语角（生词本）：记录 → 百炼 qwen3.8-flash 解释 → 词库造句；桌面 ⌘5 + 手机全屏页 + 局域网双向同步 | ✅ 代码完成（浏览器 QA 通过；真机双向同步已验证；账单对账待补） |
 | 英语角语音朗读：qwen-audio-3.1-tts-plus（单词/例句/造句句）→ 本地 mp3 缓存 → 双端播放；桌面失败回退系统 `say` | ✅ 真机验证（首次 1–2s、缓存命中 0 请求、按字符记账） | [prd/english-corner/INDEX.md](./prd/english-corner/INDEX.md) · [engineering/english-corner.md](./engineering/english-corner.md#55-语音合成qwen-audio-31-tts-plus) | [prd/english-corner/INDEX.md](./prd/english-corner/INDEX.md) · [engineering/english-corner.md](./engineering/english-corner.md) | [prd/memo/INDEX.md](./prd/memo/INDEX.md) · [engineering/memo-pipeline.md](./engineering/memo-pipeline.md) |
 | Token 用量看板：桌面「用量」页 + 手机顶栏数字/用量页 + 菜单栏小看板 | ✅ 代码完成（对账/真机待） | [prd/usage/INDEX.md](./prd/usage/INDEX.md) · [engineering/token-usage-pricing.md](./engineering/token-usage-pricing.md) |

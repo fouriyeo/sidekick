@@ -114,6 +114,11 @@ class RemoteMicService : Service() {
   }
 
   private fun startCapture(intent: Intent) {
+    // 全天录音活动（含暂停）时不让遥控麦抢占同一只麦克风。
+    if (AlwaysOnRecorderService.isActive()) {
+      Log.w(TAG, "refuse start capture: always-on recorder is active")
+      return
+    }
     val nextSession = intent.getStringExtra(EXTRA_SESSION) ?: return
     val path = intent.getStringExtra(EXTRA_PATH) ?: return
     val maxMs = intent.getLongExtra(EXTRA_MAX_MS, 60_000L).coerceIn(1_000L, 60_000L)

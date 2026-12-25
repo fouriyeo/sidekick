@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { alwaysOnBusyNow } from "@/mobile/features/always-on/always-on-store";
 import type { MemoSummary } from "@/protocol/memo";
 import {
   memoRecordingAppend,
@@ -199,6 +200,10 @@ export function useMemoRecorder(options: UseMemoRecorderOptions = {}) {
 
   const start = useCallback(async () => {
     if (phaseRef.current !== "idle") return;
+    if (alwaysOnBusyNow()) {
+      callbacksRef.current.onError?.("全天录音进行中，请先结束全天录音再录备忘录。");
+      return;
+    }
     setPhaseSafe("starting");
     let started: Awaited<ReturnType<typeof memoRecordingStart>> | null = null;
     try {

@@ -305,3 +305,18 @@ owner: engineering
 - 症状：语音输入正常（剪贴板有字、自动粘贴也成功），但屏幕顶部不再出现胶囊提示。进程里 HUD 窗口还在：`CGWindowListCopyWindowInfo` 能看到 460×40、layer 1000、位置正确，但 `kCGWindowIsOnscreen=false`；重启 App 才恢复。同一台机器上新建同配置的 `NSPanel`（含 WKWebView 玻璃/透明、`screenSaver` 层级、`CanJoinAllSpaces`）立刻 `occlusionVisible=true`、`cgOnscreen=true`，排除层级或系统遮挡。
 - 原因：长期运行、复用同一个 NSPanel 跨过睡眠唤醒/显示器重配后，macOS 会把它摘出可见集合，但 `NSWindow.isVisible` 仍返回 true，`orderFrontRegardless()` 不报错却无效。WebKit 日志直接给出证据：`PageClientImpl isViewVisible(): viewWindow …, window visible 1, view hidden 0, window occluded 1`。原代码显示分支只看 `panel.isVisible()`，于是永远不重建，只对 occluded 的旧窗口反复 orderFront。注意 `isVisible()` 不能替代 `occlusionState`。
 - 正确做法：`show_status` 后延迟约 300ms 在主线程核对 `panel.occlusionState().contains(NSWindowOcclusionState::Visible)`；若「可见却 occluded」，把旧 panel `orderOut` 丢弃，重建 NSPanel + WKWebView，并用保存的最近 `HudState`（status / 文字 / 电平）在新 WebView 上多次补发（`loadHTMLString` 异步，一次补发可能撞上 `window.hud` 尚未定义）。每个 generation 只重建一次，避免真被锁屏或别的窗口遮挡时死循环。验证：`log show --predicate 'processID == <pid> AND eventMessage CONTAINS "isViewVisible(): viewWindow"'` 不再出现 `window visible 1 … window occluded 1`，或按快捷键时用 `CGWindowListCopyWindowInfo` 看 `onscreen=true`。
+
+## 29. 全天录音先导：普通封口的 WAV 头 data size 为 0，播放器却「能播」（2026-12-25）
+
+- 症状：停止录音后的 `.wav` 在手机 `<audio controls>` 里能播放、时长也显示 0:23，但用 `afinfo` / 严格解析器检查发现 `data` 块长度是 0；声纹分析读到 `durationMs=0`、全部窗口无结果。用 16 进制看 WAV 头：`RIFF` size = `0x24`（36）、`data` size = 0，但文件尾部实际还有 747,520 B PCM。
+- 原因：`openChunkLocked` 先写了 44 B **占位头**（长度 0），封口路径只有 `flush/fsync/close/rename`，只在崩溃恢复的 `AlwaysOnStorage.repairPart()` 里补长度，**正常停止/切分/暂停路径漏了 repair**。WebKit/Android 播放器可能根据文件大小推断时长，掩盖了头损坏；声纹引擎的严格解析器与 `repairPart` 都按头里的 data size 读，读到 0 帧。大文件在普通停止时尤其危险：崩溃路径有修复，正常路径反而没有。
+- 正确做法：把补头收进唯一的封口函数，顺序固定为 `flush → fd.sync → close → repairPart(part)（重写 RIFF/data 长度并 fsync） → rename(.wav)`；测试要读头/用 `afinfo`/`ffprobe` 验真实长度，不要只靠应用内播放器能否播。先导版已把 `repairPart` 加进 `sealChunkLocked`，历史测试文件另用同算法修复后 `afinfo` 验证为 16k/Int16/mono/23.36 s。
+- 附带（同一轮踩到）：Kotlin **块注释可嵌套**。KDoc 里写 `always_on/voiceprint/enroll/*.wav` 中的 `/*` 会再开一层注释，编译器报 `Syntax error: Unclosed comment`。注释里不要写 `/*`，改成「`enroll 目录下的 WAV 文件`」。
+
+## 30. 真机覆盖 debug 包：versionCode 降级、release 证书重签、zipflinger 占位膨胀（2026-12-25）
+
+- 症状一：`adb install -r` 报 `INSTALL_FAILED_VERSION_DOWNGRADE: Update version code 1000 is older than current 2026012019`。debug 包的 `AndroidManifest` 使用 Gradle 默认 `versionCode=1000` / `versionName=0.1.0`，而手机上装的是 release 2026.12.19（`2026012019`）；即使版本更高，普通 debug 签名（Android Debug）与 release 证书不同也会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`。
+- 正确做法：保数据调试时把 debug APK 当作 release 签：复制 APK → `zip -d xxx.apk 'META-INF/*'` → `zipalign -p -f 4` → `apksigner sign --v4-signing-enabled false --ks ~/.sidekick/android-release.jks ...`（JDK 21 的 `JAVA_HOME/PATH` 要设，`apksigner` 只认 `java`）；证书 SHA-256 与已安装 release 一致。随后 `adb install -r -d`（允许 debug 包降级）可成功并保留 App 数据。别忘了 `apksigner verify --print-certs` 与 `dumpsys package` 检查版本；debug 包 versionName 仍会显示 0.1.0，不能当成发布版本。
+- 症状二：加入 sherpa 运行库与 28 MB 模型后，Gradle 原始 debug APK 从约 194 MB 变成 381–399 MB（新增内容只约 56 MB）；`unzip -l` 中央目录只有约 258 MB 压缩数据，文件里却有 140 MB 的零填充（位于模型条目之后、`PK\x03\x04` 占位头，额外字段 65,445 B 重复）。看起来像「模型怎么大了 5 倍」。
+- 正确做法：这是 debug 增量/对齐打包留下的 padding，不是资产重复；按上面流程 `zip -d META-INF/*` 重写归档 + `zipalign` 后 APK 回落到约 247 MB，再 `apksigner`。排查用 Python `zipfile` 对比 `sum(file_size)/sum(compress_size)` 与 `os.path.getsize`，别只凭 `ls` 猜。模型/运行库的大文件不入库，用 `scripts/fetch-sherpa-voiceprint.sh`（带 SHA-256）拉取。
+- 附带：Android 13 首次点「开始录音」时 `POST_NOTIFICATIONS` 会弹系统对话框；`alwaysOnPrepare()` 必须在回调 resolve 后由页面自动继续走 `alwaysOnStart()`，否则用户点「允许」后还得多点一次。拒绝/不弹时给出中文原因，且不要静默降级为无通知启动（microphone FGS 需要通知）。

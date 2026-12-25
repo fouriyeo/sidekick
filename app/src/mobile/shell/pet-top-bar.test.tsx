@@ -157,15 +157,17 @@ describe("PetTopBar v17", () => {
     expect(tauri.sendUsageRequest).toHaveBeenCalledTimes(1);
   });
 
-  it("英语角入口：点 BookOpen 进 words 页，消息入口不再占顶栏", () => {
+  it("英语角 / 全天录音入口：顶栏 6 个热区，消息入口不再占顶栏", () => {
     render(<PetTopBar />);
 
-    // 5 个热区：设置 / 连接 / 用量 / 备忘录 / 英语角；消息已移到设置。
-    expect(screen.getByRole("banner").querySelectorAll("button")).toHaveLength(5);
+    // 6 个热区：设置 / 连接 / 用量 / 全天录音 / 备忘录 / 英语角；消息已移到设置。
+    expect(screen.getByRole("banner").querySelectorAll("button")).toHaveLength(6);
     expect(screen.queryByRole("button", { name: "消息" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "英语角" }));
     expect(useUiStore.getState().view).toBe("words");
+    fireEvent.click(screen.getByRole("button", { name: "全天录音" }));
+    expect(useUiStore.getState().view).toBe("always-on");
   });
 
   it("断连时不请求今日用量", () => {

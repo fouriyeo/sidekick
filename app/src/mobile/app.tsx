@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { AlwaysOnPage } from "@/mobile/features/always-on/always-on-page";
 import { AskingPage } from "@/mobile/features/asking/asking-page";
 import { ChatPage } from "@/mobile/features/chat/chat-page";
 import { useChatStore } from "@/mobile/features/chat/chat-store";
@@ -229,6 +230,7 @@ export function MobileApp() {
         case "usage":
         case "memo":
         case "words":
+        case "always-on":
           ui.setView("pet");
           break;
         case "offline":
@@ -429,6 +431,7 @@ export function MobileApp() {
       {view === "pet" && <PetPage />}
       {view === "settings" && <SettingsPage />}
       {view === "memo" && <MemoPage />}
+      {view === "always-on" && <AlwaysOnPage />}
       {view === "words" && <WordsPage />}
       {view === "usage" && <UsagePage />}
       {view === "chat" && <ChatPage />}

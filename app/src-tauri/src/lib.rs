@@ -2,6 +2,7 @@ use tauri::Manager;
 
 #[cfg(target_os = "macos")]
 mod activation;
+mod always_on;
 #[cfg(desktop)]
 mod app_focus;
 #[cfg(desktop)]
@@ -504,6 +505,18 @@ pub fn run() {
             remote_mic::remote_mic_standby_stop,
             remote_mic::remote_mic_standby_status,
             remote_mic::remote_mic_set_foreground,
+            always_on::always_on_prepare,
+            always_on::always_on_start,
+            always_on::always_on_pause,
+            always_on::always_on_resume,
+            always_on::always_on_stop,
+            always_on::always_on_live,
+            always_on::always_on_home,
+            always_on::always_on_transcribe,
+            always_on::always_on_delete,
+            always_on::always_on_open_battery_settings,
+            always_on::always_on_voiceprint_enroll,
+            always_on::always_on_voiceprint_analyze,
             memo::mobile::memo_list,
             memo::mobile::memo_get,
             memo::mobile::memo_update,
@@ -546,6 +559,9 @@ pub fn run() {
 
     #[cfg(mobile)]
     let builder = builder.plugin(remote_mic::init());
+
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(always_on::init());
 
     builder
         .run(tauri::generate_context!())

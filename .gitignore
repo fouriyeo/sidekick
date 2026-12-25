@@ -21,3 +21,7 @@ brand/icon-drafts/
 # 安装包不再入库（D125）：release/ 只放本地构建产物，分发走 GitHub Releases
 /release/*.dmg
 /release/*.apk
+
+# 端侧声纹试点的大体积运行库与模型（约 56 MB；用 scripts/fetch-sherpa-voiceprint.sh 重新拉取并校验 SHA-256）
+app/src-tauri/mobile/sherpa/jniLibs/
+app/src-tauri/mobile/sherpa/models/

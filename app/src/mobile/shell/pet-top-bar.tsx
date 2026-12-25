@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { BookOpen, Gauge, NotebookPen, RadioTower, Settings } from "lucide-react";
+import { AudioLines, BookOpen, Gauge, NotebookPen, RadioTower, Settings } from "lucide-react";
 import { useEffect } from "react";
 import { useConnectionStore } from "@/mobile/features/connect/connection-store";
 import { useConnectionView } from "@/mobile/features/connect/connection-view";
@@ -90,6 +90,15 @@ export function PetTopBar() {
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
+        <button
+          type="button"
+          aria-label="全天录音"
+          className={cn(HIT_CLASS, "size-11")}
+          onClick={() => setView("always-on")}
+        >
+          <AudioLines aria-hidden="true" className={ICON_CLASS} strokeWidth={1.6} />
+        </button>
+
         <button
           type="button"
           aria-label={
