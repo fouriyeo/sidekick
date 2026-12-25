@@ -34,3 +34,27 @@ export type DiaryRecord = {
   memo?: MemoSummary;
   ambient?: AlwaysOnChunkEntry;
 };
+
+/** 桌面导出（D168）：手机连续记录经局域网拉取 + 桌面镜像音频复制到电脑文件夹。 */
+export type DiaryExportFile = {
+  kind: "voice" | "ambient";
+  id: string;
+  fileName: string;
+  path: string;
+  bytes: number;
+  startedAt: number;
+};
+
+export type DiaryPhoneExport = {
+  status: "ok" | "empty" | "notConnected" | "timeout" | "error";
+  count: number;
+  error: string | null;
+};
+
+export type DiaryExportReport = {
+  day: string;
+  dir: string;
+  files: DiaryExportFile[];
+  phone: DiaryPhoneExport;
+  warnings: string[];
+};

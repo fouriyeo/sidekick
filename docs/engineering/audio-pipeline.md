@@ -194,3 +194,51 @@ owner: engineering
 - 已实现：采集（getUserMedia + 16k + `ScriptProcessor(2048)`）、`mic.*` + `SK01` 单会话缓冲（不广播、不落盘）、云端流式（`mic.partial` 50ms 节流）、断连/看门狗取消、`arboard` + `core-graphics` 落字、结果卡片「回车/清空」（2026-11-04）。
 - 待验证：真实百炼账号、真机流式与失败路径、用量统计准确性、辅助功能自动粘贴、60 秒/断连、30 句准确率、手动按键的焦点切换矩阵。
 - 未决问题（Opus/BLE、自动粘贴兼容矩阵、独立浮窗是否升级、AX 焦点检查、局域网配对/加密）统一记在 [engineering/INDEX.md](./INDEX.md)「未决技术问题」，本文不再重复。
+
+## 16. 高保真原声与手机实时虚拟麦克风（D169）
+
+> 与 §1–15 的 16 kHz 语音输入/ASR 链路**相互独立**：48 kHz 原声既不进 ASR/LLM，也不改写原 `mic.*`、ASR、剪贴板/粘贴流程；实时麦也不占原 `mic.start` 的会话与内存缓冲。
+
+### 16.1 文件地图
+
+| 端 | 文件 | 职责 |
+| --- | --- | --- |
+| Android 原生 | `app/src-tauri/mobile/android/HiFiMicService.kt` | `object HiFiAudio`（48 kHz mono PCM16；`openRecord` 按 `UNPROCESSED → CAMCORDER → MIC → VOICE_RECOGNITION` 尝试；帧 20 ms = 960 samples / 1920 B）；`HiFiMicService` microphone 前台服务，通知 channel `sidekick-hifi-mic` / id `4784`，停止 action 写 `<path>.stop`（reason），实时 PCM 写 `hifi-live/<session>.pcm` |
+| Android 原生 | `app/src-tauri/mobile/android/HiFiAudioPlugin.kt` | Tauri 插件 `hifi-audio`：`prepare`（请求 RECORD_AUDIO + POST_NOTIFICATIONS）、`recordStart` / `recordStop` / `recordStatus`（10 分钟上限的原声临时 PCM 线程）、`liveStart` / `liveStop` / `liveStatus`（单例 FGS；实时状态 `idle`/`starting`/`live` + source/bytes/error） |
+| 手机 Rust | `app/src-tauri/src/hifi_audio.rs` | 命令 `hifi_prepare`、`hifi_record_start/stop/status`、`hifi_live_start/stop/status`。原声：`hifi_record_stop` 把临时 PCM 封 48 kHz mono WAV（Rust 手写 44 B 头，偶数对齐），写 `memo` row（`ai_status=Some("hifi")`、title `原声 · HH:mm`、summary、`status=Done`、无需转写、rev 1），emit `memo` + `memo::mobile::sync::kick`，删临时文件。实时：发 `hifi.live.ask` → 等 `hifi.live.ready` → 启动 FGS → 轮询 `liveStatus` 到 `live` → 发 `hifi.live.begin` → 读线程按 20 ms 组 `SK03` 帧发 WS |
+| 共享协议 | `app/src-tauri/src/hifi_protocol.rs` | `SK03`：magic 4 + session UUID 16 + sequence u32 BE + payload（≤16 KB，偶数）；`build_frame` / `parse_frame`，带往返单测 |
+| 桌面 Rust | `app/src-tauri/src/hifi_mic.rs` | `HiFiHub`：`hifi.live.ask` 选虚拟输入设备并 pending、`hifi.live.begin` 启动输出、active 状态（session/device/frames/bytes/startedAt）、`hifi.live.end`、`hifi.live.abort`、断连清理；桌面命令 `hifi_live_status` / `hifi_live_stop`；emit 事件 `hifi-live-changed` |
+| 桌面 Rust | `app/src-tauri/src/desktop_audio.rs` | `pick_virtual_output`（virtual 输入中优先名字含 `blackhole`，否则第一个）；`AudioOutput` / `start_output`：CoreAudio AudioQueue **输出**，48 kHz stereo PCM16，3 个 40 ms buffer，回调从有界延迟队列取 pending（最多保留 600 ms，防抖动累积延迟；不足补零保持虚拟麦在线）；`push_mono` 把 mono 样本左右复制 |
+| 桌面接线 | `app/src-tauri/src/desktop_server.rs` | `AppState.hifi`；WS 文本前缀 `hifi.` 交 `hub.handle_text(client_id,text)` 不广播；二进制以 `SK03` 开头 → `parse_frame` → `push_frame(session, sequence, payload)`；断连 `hub.on_disconnect(client_id)` |
+| 共享/前端 | `app/src/protocol/hifi.ts`、`app/src/shared/lib/tauri.ts` | TS 类型与命令/事件绑定：`hifiPrepare`、`hifiRecordStart/Stop/Status`、`hifiPhoneLiveStart/Stop/Status`（同 invoke 名 `hifi_live_*`）、`hifiDesktopLiveStatus/Stop`、`subscribeHifiLive` |
+| 手机 UI | `app/src/mobile/features/diary/hifi-audio-card.tsx` | 日记页「高保真原声」卡：录一段原声（开始 / 结束并保存，计时）；给电脑当麦克风（开始/停止，设备名，状态轮询 800 ms）；录原声期间页面隐藏/卸载自动结束并保存；live 在锁屏/后台由 FGS 继续 |
+| 桌面 UI | `app/src/desktop/features/models/hifi-mic-panel.tsx`（挂在 `voice-settings.tsx` 折叠区「手机当电脑麦克风」） | 未开启提示、正在接收状态（设备名/时长/帧数）、停止按钮、错误文字 |
+
+### 16.2 原声保存与镜像
+
+- `hifi_record_stop` 成功返回 `MemoSummary`（日记列表刷新走页面 `onSaved` → 切到录音创建当天 + `loadMemos()`）；`durationMs` 按 48 kHz mono 16-bit 计算（`data_bytes/2/48000`），`audioBytes` 为 WAV 文件长度；`aiStatus="hifi"` 让手机列表/详情标为「原声」（不回显成「说一段」），详情空文本提示「这是原声母带，没有转写文字；需要文字记录请用『说一段』」。
+- 镜像：沿用 `memo.push` + `memo.audio.*` / `SK02`；桌面 `~/.sidekick/memos/audio/<id>.wav`，桌面日记详情可播；导出按 D168 复制原文件。不触发 ASR/整理，也不占百炼额度。
+- 权限：首次点按钮 `hifiPrepare` 会请求 `RECORD_AUDIO` 与 `POST_NOTIFICATIONS`；未全允许返回 `ok:false`，UI toast「需要麦克风和通知权限，允许后再点一次」。FGS 必须由用户前台触发；`HiFiMicService`/`HiFiAudioPlugin` 与 `AlwaysOnRecorderService`、`RemoteMicService` 互斥（原生活跃则返回 busy/失败）。
+- 临时目录：`app_data_dir/hifi/tmp/<session>.pcm`（原声临时文件，stop 成功/失败后删）；`hifi-live/<session>.pcm` + `.stop`（实时）。
+
+### 16.3 实时链路时序
+
+1. 手机 `hifi_live_start`：检查无本地 live、WS 已连接、`clear_stale_live_files()`（清 `hifi-live/` 旧残留）→ 插件 `prepare` → 发 `hifi.live.ask`（session UUID）3s 等 `hifi.live.ready`；桌面无虚拟输入回 `code=no_virtual_mic`、正忙回 `busy`。
+2. 手机 `startForegroundService(HiFiMicService)`；**`startForegroundService` 是异步的**：Rust 轮询插件 `liveStatus` 最多 40×50 ms，`idle` 且 `error` 为空是服务尚未进入 `onStartCommand`（给约 1s 宽限，不当作失败）；只有出现明确 `error` 或 `live` 超时（20 次 idle ≈1s）才失败并 `liveStop`。
+3. 服务 `onStartCommand` → `startForeground`（通知「正在给电脑当麦克风」+「停止」）→ 打开 48 kHz `AudioRecord` → 写 PCM 文件 → 状态 `live`。Rust 记录 source/startedAt，发 `hifi.live.begin`，启动读线程 `read_live`（文件按 20 ms=1920 B 组 `SK03` 帧，发送前等文件出现，最长 2 小时；WS 断开→`disconnected`）。
+4. 桌面收到 `hifi.live.begin` 启动 `AudioOutput`（优先 BlackHole 2ch）；active 时只接收该 session 的 `SK03`，`push_mono` 写输出队列；桌面 UI 订阅 `hifi-live-changed` 并轮询状态。桌面初始化输出失败 → 清状态并给手机发 `hifi.live.stop {reason:"output_failed"}`，手机停止并报「电脑端虚拟麦克风启动失败，手机录音已停止」。
+5. 停止路径：手机页面/`hifi_live_stop`（`stop=true` + 插件 `liveStop`）；通知栏「停止」（服务写 `.stop {reason}`，reader 看到 marker 后 `marker_stopped=true`）；桌面「停止」（`stop_from_desktop`：drop `AudioOutput`、发 `hifi.live.stop`）。reader 退出前 drain 残余 PCM、发完整尾帧 + `hifi.live.end {reason,frames,bytes}`、清 `state.live`，并发送 `hifi.live.end` 给桌面清 active；最后设置 last_error 仅在 `error`/`mic_lost`。
+6. 清理顺序（pitfall §35）：marker 已由服务写的，安全直接删；否则**异步 `liveStop` 等原生服务真正停完，再删 `<path>` 与 `.stop`**，否则服务退出时写的 marker 会残留；每次新 `hifi_live_start` 先清 `hifi-live/` 中旧文件兜底。
+
+### 16.4 桌面输出实现注意
+
+- `AudioOutput` 的 CoreAudio 实现在 `desktop_audio.rs` 的 macOS 模块内：`AudioQueueNewOutput` + 48 kHz stereo Linear PCM ASBD（16-bit，`bytesPerFrame=4`），3 个 `AudioQueueAllocateBuffer` 40 ms（7680 B）buffer 先入队；`AudioQueueSetProperty(kAudioQueueProperty_CurrentDevice, CFString(device_uid))` 绑定设备；`AudioQueueStart` 成功才返回 `Ok`，错误码 `audio_output_open_failed` / `audio_output_device_failed` / `audio_output_buffer_failed` / `audio_output_start_failed` 或超时 `audio_output_timeout`。
+- 回调只做：从共享 `VecDeque` 取 ≤容量字节写 buffer、不足补零、`AudioQueueEnqueueBuffer`；被 15 ms 阻塞的发送线程喂数据，发送队列蓄积上限 600 ms（超了丢头保持时延）。`AudioOutput::drop` 置 stop、丢弃 sender、join 回调线程后再 `AudioQueueStop/Dispose`，防 UAF。
+- 无虚拟输入时，桌面 `pick_virtual_output` 为 None，`prepare` 回 `no_virtual_mic` 并在桌面 UI 显示先装 BlackHole 2ch 的提示；不静默改路由到扬声器。
+- 原 `desktop_audio` 采集/多源路由代码不动；新输出只在 `hifi_mic` 持有。
+
+### 16.5 验证（2026-12-25 真机 / 自动化）
+
+- 真机（realme RMX3370 / Android 13，debug 重签 `adb install -r -d`）：原声 37.26 s → `memo/audio/<id>.wav` 48 kHz mono PCM16 3,577,004 B；`ffprobe` 48 kHz mono pcm_s16le，rms 非零；桌面镜像到 `~/.sidekick/memos/audio/<id>.wav`；手机详情 `<audio>` duration 37.26 / readyState 4；桌面导出 12 文件（1 原声 + 11 连续记录），镜像原声与导出文件 SHA-256 相同。
+- 实时麦：真机点「给电脑当麦克风」→ 15 s 内 719 帧 / 1,380,480 B（≈96 KB/s，20 ms 帧，`UNPROCESSED`，`BlackHole 2ch`）；`ffmpeg -f avfoundation -i ':0'` 从 BlackHole 2ch 录回 14.12 s，测试音播放段在 1320 Hz 出现频谱峰（端到端出声）；页面/命令停止后 FGS 日志 `live stop reason=user`，状态回 idle，无崩溃。
+- 未验/限制：桌面窗口「停止」按钮/UI 实点（本机 CUA 不可用，仅 Rust 命令/事件与浏览器单测覆盖）、会议软件（Zoom/飞书等）里选 BlackHole 后的真实通话、3.5 mm/蓝牙外置麦的 48 kHz 硬件路由质量、长时 2 h 实时与锁屏实时 soak、Android permission 首次弹窗自动继续（当前需再点一次）、320 dp 窄屏（360 dp 实测无横向溢出）。

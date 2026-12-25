@@ -194,6 +194,16 @@ pub fn send_memo_binary(app: &tauri::AppHandle, frame: Vec<u8>) -> Result<(), St
     send_binary(app, frame)
 }
 
+/// 日记导出（D168）：手机按天回传连续记录音频；只走已鉴权的局域网 WS。
+pub fn send_diary_payload(app: &tauri::AppHandle, payload: serde_json::Value) -> Result<(), String> {
+    send_payload(app, payload)
+}
+
+/// 高保真实时麦克风（D169）：SK03 48 kHz 音频帧。
+pub fn send_hifi_binary(app: &tauri::AppHandle, frame: Vec<u8>) -> Result<(), String> {
+    send_binary(app, frame)
+}
+
 fn emit_offline(app: &tauri::AppHandle) {
     // 后台 WebView 可能冻结；emit 在后台可能卡住调用者（断线清理/重连循环）。
     if !crate::remote_mic::is_foreground(app) {
@@ -386,6 +396,9 @@ pub async fn connect_server(
                 Message::Text(text) => {
                     // 备忘录同步 ack 由 Rust 消费（落 synced_at），不进入聊天记录。
                     let text = text.to_string();
+                    if crate::diary_export_mobile::handle_server_message(&read_app, &text) {
+                        continue;
+                    }
                     if crate::word::mobile::handle_server_message(&read_app, &text) {
                         continue;
                     }
@@ -394,6 +407,10 @@ pub async fn connect_server(
                     }
                     // 键盘遥控后台待命：Rust 先接管；未开启待命时仍交给 WebView 前台路径。
                     if crate::remote_mic::handle_server_message(&read_app, &text) {
+                        continue;
+                    }
+                    // 高保真麦克风：桌面 ready / stop 指令由 Rust 消费，不进聊天记录。
+                    if crate::hifi_audio::handle_server_message(&read_app, &text) {
                         continue;
                     }
                     if text.contains("\"type\":\"status\"") {

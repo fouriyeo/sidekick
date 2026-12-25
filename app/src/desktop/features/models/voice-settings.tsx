@@ -5,6 +5,7 @@ import { CloudAsrForm } from "@/desktop/features/models/cloud-asr-form";
 import { useCloudAsrStore } from "@/desktop/features/models/cloud-asr-store";
 import { CollapsedSection } from "@/desktop/features/models/collapsed-section";
 import { FlowHero } from "@/desktop/features/models/flow-hero";
+import { HiFiMicPanel } from "@/desktop/features/models/hifi-mic-panel";
 import { KeywordsPanel } from "@/desktop/features/models/keywords-panel";
 import { MicRoutingPanel } from "@/desktop/features/models/mic-routing-panel";
 import { useMicRoutingStore } from "@/desktop/features/models/mic-routing-store";
@@ -80,6 +81,14 @@ export function VoiceSettings() {
         iconTone="blue"
       >
         <MicRoutingPanel />
+      </CollapsedSection>
+      <CollapsedSection
+        title="手机当电脑麦克风"
+        meta="48 kHz 原声"
+        icon={<Mic aria-hidden="true" className="size-[14px]" />}
+        iconTone="green"
+      >
+        <HiFiMicPanel />
       </CollapsedSection>
       <CollapsedSection
         title="连接与模型"

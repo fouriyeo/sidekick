@@ -120,3 +120,20 @@ type DiaryRecord = {
 - **真机回归（2026-12-25 晚，RMX3370 / Android 13）**：debug APK 同证书重签覆盖安装（数据保留）；真实触摸/滑动/返回键验证了顶栏单入口、周/月日历、空日与回到今天、连续记录 开始/暂停/继续/结束、说一段（隐私告知→保存→整理→详情→删除）、设置文案、浅/深主题、时间线滚动与底部布局。说一段（1:06）经重新配对后镜像到桌面并同步删除墓碑。发现并修复连续记录卡在 360 dp 下被「上次：手动结束」挤换行的头部布局：头部三段 `whitespace-nowrap`，上次原因挪到说明下独立一行（重打包真机复测）。测试创建的 1 条说一段与 3 个连续记录分片已删除，恢复原有 11 条分片。
 - **镜像配对注意**：LAN 显示已连接不代表说一段已配对；覆盖安装/清数据/换机后需确认 `memo_key_status.paired`，未配对时 `memo_sync_now` 静默返回（见 pitfalls §32）。本轮真机走查时旧配对已失效，重新配对后同步恢复。
 - 手机真机未复测：TalkBack、录音条按住/上滑取消手势、320 dp 实机、转写/声纹按钮实点；这些能力沿用旧管道，本轮未改其内部实现。桌面新包已安装并运行、手机已重连；桌面窗口目检未做（CUA 授权超时），浏览器 QA 已过。
+
+## 8. 声音导出到电脑（D168，2026-12-25）
+
+- 位置：桌面日记页日期头右侧「导出声音」按钮；记录详情弹窗底部「导出音频」（仅当 `hasAudio`）。导出文件固定写用户主目录 `~/.sidekick/exports/<YYYY-MM-DD>/`（macOS 桌面；`diary_export_open_folder` 调 Finder 显示）。手机端不建目录、不上传。
+- 文件命名：说一段/原声 `HHMMSS_说一段_<清洗后标题>_<id前8>.wav`；`ai_status=="hifi"` 或标题以「原声」开头 → `HHMMSS_原声_...`；连续记录 `HHMMSS_连续记录_<chunkId>.wav`。`sanitize_name` 把 `/ \ : * ? " < > | .`、控制字符、空白变 `_`、去边界 `_`/`.`、截断约 32 字、空为「未命名」；`HHMMSS` 取开始时间本地时钟（`format_date` 的 `HH:MM:SS`）。
+- 说一段/原声：直接复制桌面镜像 `memo/audio/<id>.wav`（与源同字节；不转码）；当天按 `created_at` 落在 `[fromMs,toMs)` 的 voice 行全部导出。`diary_export_memo(memo_id)` 单条导出不受日期选择影响（按记录创建日目录）。
+- 连续记录：桌面 `diary_export_day(day)` 计算本地日界 `[fromMs,toMs)` → 建目录 → 复制 voice → `pull_phone_day` 发 `diary.export.request`（广播所有 WS 客户端，见 pitfalls §33）→ 收 `manifest` / `chunk` / `item.end` / `done`；手机 `diary_export_mobile::run` 只读 `always_on` 账本中 `sealed` 且音频存在的分片，按 `startedAt` 排序回传，base64 分块 48 KB，桌面写 `.part` 再 rename。手机离线/2.5s 无首包/60s 超时/错误 → `phone.status` 记录（`offline`/`error`），voice 文件仍成功并 `Ok(report)`；UI 用 Dialog 显示「N 个文件」、保存路径、手机状态（成功/空/错误/警告）、文件列表、「在 Finder 中显示」「完成」。
+- 协议字段与类型：`protocol/README.md`「日记导出」、`app/src/protocol/diary.ts`（`DiaryExportFile`/`DiaryPhoneExport`/`DiaryExportReport`）；Rust `diary_export.rs`（桌面命令、纯函数命名/日界/报告）、`diary_export_mobile.rs`（手机 agent）、`mobile_client.rs` 读循环先交 `diary_export_mobile::handle_server_message`；`desktop_server.rs` 前缀 `diary.export.` 交 `export_hub.handle_text`，不进聊天。
+- QA 入口：仅环境变量 `SIDEKICK_QA_EXPORT_DAY=YYYY-MM-DD`（+ `SIDEKICK_QA_EXPORT_REPORT`，默认 `/tmp/sidekick-export-report.json`）时桌面启动后在后台等客户端稳定约 6 s 再调同一 `export_day_impl` 并写 JSON 报告，供无界面验收；正常 UI 不依赖。
+- 已验证：`diary_export` 4 单测 + 桌面 Rust 356 全量；`diary-page.test.tsx` 8 例覆盖整天导出/手机离线仍导出 voice/单条导出；真机 2026-12-25 报告 `files=12`（voice 1 + ambient 11）、`phone:{status:"ok",count:11}`，导出目录总字节 12,437,008，原声导出与桌面镜像 SHA-256 一致。未验：桌面按钮实点/窗口目检（CUA 不可用）、长时/大量分片导出、权限异常目录/Finder 实开。
+
+## 9. 高保真原声卡与实时虚拟麦入口（D169，2026-12-25）
+
+- 手机日记页在日历下方、连续记录卡上方新增 `HifiAudioCard`（`mobile/features/diary/hifi-audio-card.tsx`），两个按钮：`录一段原声`（开始/结束并保存）、`给电脑当麦克风`（开始/停止，显示 `正在当电脑麦克风 → <deviceName>` 与计时）；卡片标题 `高保真原声` + `48 kHz · 原声 WAV`。与「说一段」录音条互斥：主 recorder 在录时放原声/live；hifi 卡录原声或 live 时禁用；记录原声时页面隐藏（切后台/锁屏）和组件卸载会触发 `hifiRecordStop` 保存进日记（最长 10 分钟），live 则交给原生 FGS 继续。
+- 原声条目：`aiStatus="hifi"`，标题 `原声 · HH:mm`，列表行 meta 来源显示「原声」而非「说一段」，aria-label 也是「原声 ...」；详情副标题显示「原声 · HH:mm · 时长」，全文区提示「这是原声母带，没有转写文字；需要文字记录请用「说一段」。」。桌面日记详情对 hifi 显示「高保真原声」副标题与对应母带提示；可正常播放/导出/删除/同步。
+- 桌面入口：`语音` 页折叠区「手机当电脑麦克风」（`hifi-mic-panel.tsx`，meta `48 kHz 原声`）：未开启说明 + 开启后显示正在接收设备名、计时、帧数、停止按钮与错误。
+- 完整音频/协议/时序与验证矩阵见 [audio-pipeline.md](./audio-pipeline.md) §16 与 [protocol/README.md](../../protocol/README.md)；决策 D168/D169。

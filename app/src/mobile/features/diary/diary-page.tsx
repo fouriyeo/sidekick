@@ -27,6 +27,7 @@ import {
   DiaryCalendarView,
   type DiaryCalendarViewMode,
 } from "@/mobile/features/diary/diary-calendar-view";
+import { HifiAudioCard } from "@/mobile/features/diary/hifi-audio-card";
 import { MemoDetailPage } from "@/mobile/features/memo/memo-detail-page";
 import { MemoRecordBar } from "@/mobile/features/memo/memo-record-bar";
 import { useMemoRecorder } from "@/mobile/features/memo/memo-recorder";
@@ -246,12 +247,13 @@ function MemoRecordRow({
 }) {
   const item = record.memo;
   if (!item) return null;
+  const hifi = item.aiStatus === "hifi";
   const processing =
     item.status !== "done" && item.status !== "failed" && item.status !== "offline";
   return (
     <button
       type="button"
-      aria-label={`说一段 ${record.title}`}
+      aria-label={`${hifi ? "原声" : "说一段"} ${record.title}`}
       className={cn(
         "flex min-h-[64px] w-full items-center gap-3 px-4 py-3 text-left active:bg-wash",
         disabled && "opacity-60",
@@ -274,7 +276,7 @@ function MemoRecordRow({
           <span aria-hidden="true">·</span>
           <span>{formatDuration(record.durationMs)}</span>
           <span aria-hidden="true">·</span>
-          <span>说一段</span>
+          <span>{hifi ? "原声" : "说一段"}</span>
           {item.status !== "done" && (
             <>
               <span aria-hidden="true">·</span>
@@ -632,6 +634,14 @@ export function DiaryPage() {
             </button>
           </div>
         )}
+
+        <HifiAudioCard
+          onSaved={(memo) => {
+            toast.success("原声已保存到日记，可同步/导出到电脑");
+            setSelectedKey(dayKey(memo.createdAt));
+            void loadMemos();
+          }}
+        />
 
         {/* 连续记录（原全天录音）：日记页内的一个捕获方式 */}
         <section className={cn(CARD, "px-4 py-3.5")} aria-label="连续记录">

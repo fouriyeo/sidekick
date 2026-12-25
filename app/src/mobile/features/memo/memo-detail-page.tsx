@@ -98,8 +98,8 @@ export function MemoDetailPage({ id, onBack }: { id: string; onBack: () => void 
         {current && (
           <>
             <p className="m-0 mt-2 px-1 text-[12px] leading-[17px] text-muted-foreground">
-              {memoTypeLabel(current.memoType)} · {formatClock(current.createdAt)} ·{" "}
-              {formatDuration(current.durationMs)}
+              {current.aiStatus === "hifi" ? "原声" : memoTypeLabel(current.memoType)} ·{" "}
+              {formatClock(current.createdAt)} · {formatDuration(current.durationMs)}
               {current.status !== "done" && ` · ${memoStatusLabel(current.status)}`}
             </p>
 
@@ -238,7 +238,11 @@ export function MemoDetailPage({ id, onBack }: { id: string; onBack: () => void 
                   </p>
                 ) : (
                   <p className="m-0 text-[13px] leading-[19px] text-muted-foreground">
-                    {current.status === "done" ? "没有识别到文字。" : "整理完成后这里会出现全文。"}
+                    {current.aiStatus === "hifi"
+                      ? "这是原声母带，没有转写文字；需要文字记录请用「说一段」。"
+                      : current.status === "done"
+                        ? "没有识别到文字。"
+                        : "整理完成后这里会出现全文。"}
                   </p>
                 )}
               </div>

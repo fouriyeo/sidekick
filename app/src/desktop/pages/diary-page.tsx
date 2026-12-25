@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Loader2, NotebookPen, Plus } from "lucide-react";
+import { Download, FolderOpen, Loader2, NotebookPen, Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -12,11 +12,18 @@ import { useTodayStore } from "@/desktop/features/today/today-store";
 import { ListEmpty, ListGroup, ListRow } from "@/desktop/shell/list";
 import { PageHeader } from "@/desktop/shell/page-header";
 import { PageBody, PageShell } from "@/desktop/shell/page-shell";
+import type { DiaryExportReport } from "@/protocol/diary";
 import { type MemoSummary, memoStatusLabel, memoTypeLabel } from "@/protocol/memo";
 import { dayKey, formatDayTitle, groupByDay } from "@/shared/lib/calendar";
 import { copyText } from "@/shared/lib/clipboard";
 import { formatDuration, formatRelativeTime } from "@/shared/lib/format";
-import { subscribeMemoChanged } from "@/shared/lib/tauri";
+import {
+  diaryExportDay,
+  diaryExportMemo,
+  diaryExportOpenFolder,
+  normalizeError,
+  subscribeMemoChanged,
+} from "@/shared/lib/tauri";
 import { Button } from "@/shared/ui/button";
 import {
   Dialog,
@@ -193,6 +200,9 @@ export function DiaryPage() {
 
   const [selectedKey, setSelectedKey] = useState(() => dayKey(new Date()));
   const [calendarView, setCalendarView] = useState<DesktopCalendarViewMode>(initialCalendarView);
+  const [exporting, setExporting] = useState(false);
+  const [exportingMemoId, setExportingMemoId] = useState<string | null>(null);
+  const [exportReport, setExportReport] = useState<DiaryExportReport | null>(null);
 
   useEffect(() => {
     void loadMemos();
@@ -222,6 +232,37 @@ export function DiaryPage() {
     writeCalendarView(next);
   };
 
+  const exportDay = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const report = await diaryExportDay(selectedKey);
+      setExportReport(report);
+      if (report.files.length > 0) {
+        toast.success(`已导出 ${report.files.length} 个音频文件`);
+      } else if (report.phone.error) {
+        toast.error(report.phone.error);
+      }
+    } catch (error) {
+      toast.error(normalizeError(error));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportMemo = async (id: string) => {
+    if (exportingMemoId) return;
+    setExportingMemoId(id);
+    try {
+      const file = await diaryExportMemo(id);
+      toast.success("音频已导出", { description: file.path });
+    } catch (error) {
+      toast.error(normalizeError(error));
+    } finally {
+      setExportingMemoId(null);
+    }
+  };
+
   return (
     <PageShell size="wide">
       <PageHeader title="日记" description="一天：日记、待办和记录都在同一页。" />
@@ -247,7 +288,24 @@ export function DiaryPage() {
               <h2 className="m-0 text-[18px] leading-[24px] font-semibold text-foreground">
                 {formatDayTitle(selectedKey)}
               </h2>
-              <span className="text-[11.5px] text-muted-foreground">记录 {dayItems.length} 条</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11.5px] text-muted-foreground">
+                  记录 {dayItems.length} 条
+                </span>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  disabled={exporting}
+                  onClick={() => void exportDay()}
+                >
+                  {exporting ? (
+                    <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                  ) : (
+                    <Download aria-hidden="true" className="size-3.5" />
+                  )}
+                  {exporting ? "正在导出…" : "导出声音"}
+                </Button>
+              </div>
             </div>
 
             <section aria-label="这一天的日记" className="dsl-card flex flex-col gap-2 p-4">
@@ -328,7 +386,7 @@ export function DiaryPage() {
             <DialogTitle>{detail?.title.trim() || "记录详情"}</DialogTitle>
             <DialogDescription>
               {detail
-                ? `${memoTypeLabel(detail.memoType)} · ${formatDuration(detail.durationMs)}`
+                ? `${detail.aiStatus === "hifi" ? "高保真原声" : memoTypeLabel(detail.memoType)} · ${formatDuration(detail.durationMs)}`
                 : "正在读取…"}
             </DialogDescription>
           </DialogHeader>
@@ -382,7 +440,10 @@ export function DiaryPage() {
                   )}
                 </div>
                 <p className="m-0 text-[14px] leading-[23px] whitespace-pre-wrap text-foreground">
-                  {detail.transcript || "没有识别到文字。"}
+                  {detail.transcript ||
+                    (detail.aiStatus === "hifi"
+                      ? "这是原声母带，没有转写文字；需要文字记录请在手机用「说一段」。"
+                      : "没有识别到文字。")}
                 </p>
               </div>
 
@@ -401,11 +462,103 @@ export function DiaryPage() {
                 </div>
               )}
 
-              <p className="m-0 text-[12px] leading-[1.5] text-muted-foreground">
-                电脑端只读；修改和删除请到手机日记里操作。
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="m-0 flex-1 text-[12px] leading-[1.5] text-muted-foreground">
+                  电脑端只读；修改和删除请到手机日记里操作。
+                </p>
+                {detail.hasAudio && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={exportingMemoId === detail.id}
+                    onClick={() => void exportMemo(detail.id)}
+                  >
+                    {exportingMemoId === detail.id ? (
+                      <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                    ) : (
+                      <Download aria-hidden="true" className="size-3.5" />
+                    )}
+                    导出音频
+                  </Button>
+                )}
+              </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={exportReport !== null} onOpenChange={(next) => !next && setExportReport(null)}>
+        <DialogContent className="max-w-[560px]">
+          <DialogHeader>
+            <DialogTitle>声音已导出</DialogTitle>
+            <DialogDescription>
+              {exportReport ? `${exportReport.day} · 共 ${exportReport.files.length} 个文件` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {exportReport && (
+            <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto pr-1">
+              <p className="m-0 text-[12px] leading-[1.6] text-muted-foreground">
+                保存到：
+                <span className="break-all text-foreground">{exportReport.dir}</span>
+              </p>
+              {exportReport.phone.status === "ok" && (
+                <p className="m-0 text-[12px] leading-[1.6] text-foreground">
+                  已从手机拉取连续记录 {exportReport.phone.count} 段。
+                </p>
+              )}
+              {exportReport.phone.status === "empty" && (
+                <p className="m-0 text-[12px] leading-[1.6] text-muted-foreground">
+                  已连接手机，这一天没有连续记录。
+                </p>
+              )}
+              {exportReport.phone.error && (
+                <p role="alert" className="m-0 text-[12px] leading-[1.6] text-destructive">
+                  {exportReport.phone.error}
+                </p>
+              )}
+              {exportReport.warnings.map((warning) => (
+                <p key={warning} className="m-0 text-[12px] leading-[1.6] text-destructive">
+                  {warning}
+                </p>
+              ))}
+              {exportReport.files.length > 0 ? (
+                <ul className="m-0 flex list-none flex-col gap-1 p-0">
+                  {exportReport.files.map((file) => (
+                    <li
+                      key={`${file.kind}-${file.id}`}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-secondary/60 px-3 py-2 text-[12px]"
+                    >
+                      <span className="min-w-0 break-all text-foreground">{file.fileName}</span>
+                      <span className="shrink-0 text-muted-foreground">
+                        {bytesLabel(file.bytes)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="m-0 text-[12px] text-muted-foreground">这一天还没有可导出的音频。</p>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {exportReport && exportReport.files.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const day = exportReport.day;
+                  void diaryExportOpenFolder(day).catch((error) =>
+                    toast.error(normalizeError(error)),
+                  );
+                }}
+              >
+                <FolderOpen aria-hidden="true" className="size-3.5" />在 Finder 中显示
+              </Button>
+            )}
+            <Button size="sm" onClick={() => setExportReport(null)}>
+              完成
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </PageShell>

@@ -222,6 +222,36 @@ AI 联动状态（桌面 → 手机）。桌面把 DSH 的聚合状态与会话�
 - 手机未就绪（`ready=false`）时，桌面端多来源麦克风路由器可在自动模式下 0ms 跳过手机并切到电脑外接或内置麦；只在手机被命中且恰好 1 台就绪时下发 `mic.remote`。
 - 手机回执只带稳定错误码，不带任何内容；桌面 2s 等不到 ack 就按「手机没有响应」提示。
 
+## 日记导出（diary.export.*，v1，已实现）
+
+桌面把某一天的手机声音拉到电脑 `~/.sidekick/exports/YYYY-MM-DD/`。说一段/原声由桌面已有镜像直接复制；连续记录只在手机，走下面的只读拉取。导出请求会发给所有已连接 WS 客户端（桌面自身 WKWebView 也有一条本地 WS），只有手机内置 Rust 会应答。
+
+| 方向 | 类型 | 字段 | 说明 |
+| --- | --- | --- | --- |
+| 桌面 → 所有客户端 | `diary.export.request` | `v:1`、`requestId`（UUID）、`day`（`YYYY-MM-DD`）、`fromMs`、`toMs`（本地日界的毫秒时间戳，半开） | 2.5s 内等首包，整体 60s 超时；桌面只接收同一 `requestId` 的事件 |
+| 手机 → 桌面 | `diary.export.manifest` | `requestId`、`items:[{id,startedAt,bytes}]` | 仅列 `sealed` 且音频文件存在的分片，按 `startedAt` 升序 |
+| 手机 → 桌面 | `diary.export.chunk` | `requestId`、`itemId`、`offset`、`data`（base64，原始 WAV 字节，约 48 KB/块） | 桌面按 offset 写入临时 `.part`，不完整不发布 |
+| 手机 → 桌面 | `diary.export.item.end` | `requestId`、`itemId`、`bytes` | 校验字节数并 rename 为 `HHMMSS_连续记录_<chunkId>.wav` |
+| 手机 → 桌面 | `diary.export.done` | `requestId`、`ok`、`count` | 结束导出 |
+| 手机 → 桌面 | `diary.export.error` | `requestId`、`error` | 单个失败如实上报；说一段仍保留已复制文件 |
+
+导出文件名：`HHMMSS_说一段_<安全标题>_<id前8>.wav`；标题以「原声」开头或 `aiStatus=="hifi"` 时为 `HHMMSS_原声_<安全标题>_<id前8>.wav`；连续记录为 `HHMMSS_连续记录_<chunkId>.wav`。桌面 UI 在日记页「导出声音」与记录详情「导出音频」；QA 无界面触发：启动桌面时设 `SIDEKICK_QA_EXPORT_DAY=YYYY-MM-DD`（报告写到 `SIDEKICK_QA_EXPORT_REPORT`，默认 `/tmp/sidekick-export-report.json`），正常使用不设置。
+
+## 高保真原声与实时麦克风（hifi.* / SK03，v1，已实现，D169）
+
+独立于 16 kHz `mic.*`/SK01 ASR 链路。手机原生 48 kHz mono PCM16：录一段原声由 Rust 封装成 WAV 写入 `memo`（`aiStatus="hifi"`，标题 `原声 · HH:mm`，不经过 ASR/LLM，可镜像/导出）；「给电脑当麦克风」把同一 48 kHz 原声实时送到桌面虚拟输入设备（优先 BlackHole 2ch）。
+
+| 方向 | 类型 | 字段 | 说明 |
+| --- | --- | --- | --- |
+| 手机 → 桌面 | `hifi.live.ask` | `session`（UUID）、`sampleRate:48000`、`channels:1`、`frameMs:20` | 请求预约虚拟设备 |
+| 桌面 → 手机 | `hifi.live.ready` | `session`、`ok`、`deviceName`；失败时 `code`（`no_virtual_mic` / `busy`）、`message` | 3s 内等 ready；无虚拟输入或正忙不下发音频 |
+| 手机 → 桌面 | `hifi.live.begin` | `session`、`sampleRate`、`channels`、`frameMs`、`source` | 手机原生 FGS 已进入 live 后发送；桌面开始 AudioQueue 输出 |
+| 手机 → 桌面 | `hifi.live.end` | `session`、`reason`、`frames`、`bytes` | 手机停止（通知/页面/桌面 stop/异常）；桌面清 active |
+| 桌面 → 手机 | `hifi.live.stop` | `session`、`reason`（`desktop_stop` / `output_failed` / `device_failed`） | 桌面停止或输出初始化失败；手机停止原生服务并回 `hifi.live.end` |
+| 手机 → 桌面 | `hifi.live.abort` | `session` | 取消尚未 begin 的预约 |
+
+二进制实时帧 `SK03`（手机 → 桌面）：`magic "SK03"(4)` + `session UUID 16 字节` + `sequence u32 BE` + `payload PCM16`（48 kHz mono LE，20 ms = 1920 B；帧总长 24–16408 B，payload 必须偶数）。首尾帧不足 20 ms 时按 2 字节对齐发送。音频只走局域网、不落盘、不进聊天广播；桌面只接受当前 active session 的帧。手机用 foreground service（microphone）保持采集，通知栏可停止；临时原始文件在 `hifi/tmp`、实时文件在 `hifi-live`，会话结束清理（先停服务再删文件）。字段细节与验证见 [docs/engineering/audio-pipeline.md](../docs/engineering/audio-pipeline.md#16-高保真原声与手机实时虚拟麦克风d169)。
+
 ## 规划中的事件（均未实现）
 
 以下类型只是名称与用途预留，当前**任何一端都不发送**；实现时先补本文与 `protocol-audio.md` 的字段表，再改两端解析：

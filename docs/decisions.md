@@ -956,3 +956,17 @@
 - 原因：三套入口/页面/日历在服务同一个用户任务——把一天留下来并回看；按采集方式分产品导致顶栏与侧栏重复入口、记录分散、用户以为它们是三件事。合并后的心智是「一天」，采集方式是记录属性，不是产品边界。既然本轮手机不在手边、无法做真机回归，选择**先统一产品模型、入口与读模型，底层管道保持已验证实现不动**，降低一次性迁移风险。
 - 边界/取舍：本轮不动底层存储（`memo` SQLite / `always_on` 文件账本 / `today.db` 各自保留），不做数据迁移、不合并 Rust 模块、不改 memo 同步协议；**不做跨端统一**——`ambient` 记录仍只在手机，桌面正文/待办仍不在手机，桌面日记页看不到连续记录；语音日记 Gate 0 与自动说话人/第一人称成文仍不启用；原语音输入不落盘、不后台的边界不变。用户可见的「全天录音」在日记页内称「连续记录」（可保留副说明）；内部 `memo*`/`always_on*` 名称保留。后续如需跨端统一，需重新评审加密/鉴权/冲突规则。
 - 证据：产品模型见 [prd/diary/INDEX.md](./prd/diary/INDEX.md)；实现见 [engineering/diary.md](./engineering/diary.md)；索引/状态/历史同步；单测/构建结果见 history 与 status。
+
+## D168 · 桌面日记声音导出：说一段镜像 + 手机连续记录按天落到电脑文件夹（2026-12-25）｜生效
+
+- 背景：用户要求「电脑端加导出功能，把手机声音导出到电脑，相当于给电脑加一个麦克风」，并确认按三阶段实现（导出→48 kHz 原声→实时虚拟麦克风，D168/D169）。
+- 决策：桌面日记页按天「导出声音」把当天声音原文件复制到 `~/.sidekick/exports/YYYY-MM-DD/`：说一段/原声从桌面已有镜像复制；连续记录只存在手机，由桌面发 `diary.export.request`（本地日界 `[fromMs,toMs)`，UUID requestId）拉取手机 `sealed` 分片的原 WAV，base64 分块回传、临时 `.part` 写完再 rename。导出请求**广播给所有已连接 WS 客户端**，只由手机 Rust 应答；手机离线/超时/错误不阻断说一段导出，报告里分别记录 `voice` 文件与 `phone{status,count,error}`。不加新存储、不改手机单写者：连续记录仍只在手机，导出目录是桌面生成物。
+- 取舍：不转码/不压缩、不重新编码（原样复制/拉取 WAV 字节，保留证据与无损；16 kHz 连续记录与 48 kHz 原声各自保持格式）；不做导入/同步/云上传；UI 只在桌面日记页（日期头「导出声音」+ 单条详情「导出音频」+ 导出结果弹窗的保存路径/文件列表/「在 Finder 中显示」）。无界面验收与自动化用环境变量闸门 `SIDEKICK_QA_EXPORT_DAY` / `SIDEKICK_QA_EXPORT_REPORT`（同 `SIDEKICK_HUD_PREVIEW` 类 QA 入口，正常使用不设）。
+- 验证：Rust `diary_export` 4 项单测 + 桌面全量 356 项通过；真机按天导出 2026-12-25 得到 12 文件（11 连续记录本机原始 16 kHz WAV + 1 条 48 kHz 原声），报告 `phone:{status:"ok",count:11}`，无 warning；桌面镜像原声与导出文件 SHA-256 一致。细节见 [engineering/diary.md](./engineering/diary.md)、踩坑 §33。
+
+## D169 · 高保真原声（48 kHz WAV）+ 手机实时当电脑麦克风（原 P2 系统虚拟麦提前试点）（2026-12-25）｜生效
+
+- 背景：手机原先只走 16 kHz ASR 链路（听写/整理，音质受 ASR 与降噪约束）；用户要把手机声音当电脑麦克风，并提升外置麦克风采集成质量。本机已安装虚拟声卡 **BlackHole 2ch**，CoreAudio 可枚举并输出到它。
+- 决策：新增两条独立于 ASR 的原生链路：① 原声录制：Android `AudioRecord` 48 kHz mono PCM16，音源按 `UNPROCESSED → CAMCORDER → MIC → VOICE_RECOGNITION` 依次打开（本机实测成功为 `UNPROCESSED`），写原 PCM 后 Rust 封 WAV，存为 `memo` 日记条目（`aiStatus="hifi"`、`title="原声 · HH:mm"`、`status=done`、无转写、不进 ASR/LLM/百炼），随既有镜像同步到电脑并可导出；上限 10 分钟约 57.6 MB。② 实时虚拟麦：手机 foreground service（microphone，通知栏可停止）把同一 48 kHz 流按 20 ms 帧 `SK03` 通过既有局域网 WS 发给桌面；桌面 CoreAudio AudioQueue 以 48 kHz stereo 输出到虚拟输入设备（优先 BlackHole 2ch，其次任意 virtual 输入，无则提示安装），单声道复制左右声道；桌面 UI 在语音页「手机当电脑麦克风」展示设备/时长/帧数并可停止；手机日记页「高保真原声」卡有「录一段原声」「给电脑当麦克风」。
+- 取舍：**不捆绑、不编写内核/音频驱动**，依赖用户本机安装的第三方虚拟声卡（BlackHole 2ch；无则明确报 `no_virtual_mic`）；原「系统级虚拟麦克风 P2（未开始）」更新为「已试点（D169）：复用第三方虚拟输入，不自带驱动」。原声不压缩（WAV 48k mono 16-bit ≈96 KB/s）换无损清晰度；实时帧只走局域网、不落盘（临时 PCM 会话结束清理，先停原生服务再删文件，避免残留 `.stop`）；实时最长 2 小时；与 16 kHz ASR/mic 路由互斥，不改原有 `mic.*` 链路。
+- 验证：真机（RMX3370/Android 13）录 48 kHz 原声 37.26 s→WAV 48 kHz mono PCM16、3,577,004 B、非静音，镜像同步到桌面并在手机详情 `<audio>` 可播（duration 37.26、readyState 4）；实时麦真机开播 15 s（719 帧 / 1,380,480 B ≈ 96 KB/s，源 `UNPROCESSED`，设备 `BlackHole 2ch`），ffmpeg 从 BlackHole 2ch 录回 14.12 s 且检测到测试音 1320 Hz 分量（端到端出声），页面/命令停止后服务停、状态回 idle；切后台/锁屏约 9 s 后唤醒仍在 live（帧数 66→533，见 history 的最终复测）。桌面窗口实点与会议软件内选麦仍属人工目检项；细节与验证矩阵见 [engineering/audio-pipeline.md](./engineering/audio-pipeline.md#16-高保真原声与手机实时虚拟麦克风d169)、踩坑 §34–35。

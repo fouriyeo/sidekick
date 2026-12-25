@@ -332,3 +332,21 @@ owner: engineering
 - 症状：宠物页顶栏显示「已连接 · 局域网」；说一段保存并整理完成，但条目一直带「还没同步到电脑」小圆点，`memo_sync_pending` 为 1，桌面 `~/.sidekick/sidekick.db` 没有新行。
 - 原因：备忘录镜像另有一套配对凭据：手机 `memo/secure.json` 的 `deviceId` + `token`，与桌面 `~/.sidekick/memo_devices.json` 中 `deviceId` 对应的 `tokenHash`。它和 LAN WS 的 `pairing.json`/设备 token 是两套东西；覆盖安装、清数据、换机/重置后可能 LAN 能连但 `memo_key_status.paired=false`，`memo_sync_now` 未配对时静默返回不报错。本轮真机就遇到旧手机 deviceId 与桌面设备表不一致（phone 的 token 为 null）。
 - 正确做法：真机验收先查 `memo_key_status.paired`；未配对在手机 设置→日记与英语角→百炼 Key→「从电脑配对」，桌面 语音→手机日记 生成 6 位码完成配对。配对后再「说一段」→切后台/回前台触发同步→确认手机 `synced=true` 且桌面 DB 有该行（删除时看墓碑）。不要把「已连接 · 局域网」当作镜像同步已通的证据。
+
+## 33. 桌面 WKWebView 自身也是 `/ws` 客户端：按「最新连接」定向发导出会发给本机页面（2026-12-25）
+
+- 症状：手机「已连接 · 局域网」，桌面点「导出声音」或无界面 QA 触发后，手机明明装着新包却报「手机没有响应导出请求」；`lsof -nP -iTCP:47810` 里除了手机 LAN 连接，还有一条 `127.0.0.1:xxxxx -> 127.0.0.1:47810`，对端进程是 `com.apple.WebKit.Networking`（桌面自己的 WKWebView）。QA 钩子也会在手机刚重连前的空档看到 `senders` 非空而提前触发。
+- 原因：桌面提供服务的同一个 `/ws` 也承载桌面 WebView 自己的连接，它和手机会一起进入 `senders`；仅按 `max(client_id)` 定向会选到 WebView（或 QA 的 `has_clients()` 被本地连接骗到），`diary.export.request` 不是手机发出的 → 永远等不到 manifest。`auth.*` 后的同源本地 WebView 直通是既有设计，不能假设 `senders` 只有手机。
+- 正确做法：导出请求**广播给所有已连接 WS 客户端**（桌面 WebView 忽略未知 `diary.export.*`，只有手机 Rust 应答），pending 用 `requestId` 隔离；无界面 QA 需等「连续约 6 s 都有客户端」而不是首次 `has_clients()`，给手机重连留时间。若以后要定向，先让手机在 WS 上发带身份的 hello 并按身份选，不要按 client_id 猜。
+
+## 34. Android `startForegroundService` 是异步的：刚 `liveStart` 就轮询 `liveStatus` 见 `idle` 不是失败（2026-12-25）
+
+- 症状：真机点「给电脑当麦克风」立即失败，logcat 里 Rust 先调了 `liveStop`（reason=`start_failed`），随后 `HiFiMicService` 才真正跑起来打开 `AudioRecord`（source=UNPROCESSED）又收到停止，留下 0 B 文件与 `.stop`。
+- 原因：插件 `liveStart` 用 `ContextCompat.startForegroundService` 投递 `onStartCommand` 后立即 resolve；服务的 `state` 在此之前还是 `IDLE`（无 error）。Rust 的轮询把第一次 `state == "idle"` 当成启动失败并中止，纯属竞态；我们在 `state` 未变 `STARTING` 前就停了它。
+- 正确做法：把 `idle` 且 `error` 为空视为「服务还没跑起来」给约 1 s 宽限（例如 20×50 ms 的 idle 计数，见到 `live` 成功 / 见到 `starting` 重置 / 只有明确 `error` 或累计超时才失败），并且不要在失败前就删临时文件；清理交给停稳后的同一套流程（§35）。
+
+## 35. 手机实时麦清理：先删临时文件再停原生服务，会留下 `.stop` / 0 B `.pcm`（2026-12-25）
+
+- 症状：每次「给电脑当麦克风」结束后 `hifi-live/` 都残留 `<session>.pcm.stop`（4 B 或空的）甚至 0 B `.pcm`；虽然下一次成功会话用新 UUID 不受影响，但目录越积越多，看起来像没停干净。
+- 原因：两层异步：① Rust reader 在 `stop` 标志/断连时先 `remove_file(path/marker)`，然后才异步 `plugin liveStop`；原生 `HiFiMicService` 在 finally 里**先** `writeStopMarker(path, reason)` 再设 `state=IDLE`，所以 marker 是在删除之后才写出来的。② `plugin liveStop` 只是 `startService(ACTION_STOP)` 立即 resolve，不等于服务已退出；必须等 `liveStatus` 回到 `idle`（服务在写 marker、关文件、设 IDLE 之后才如此）再删。
+- 正确做法：marker_stopped 分支（服务自己写的）可直接删；否则异步流程先 `liveStop`，轮询插件 `liveStatus.state == "idle"`（最多约 2 s，再多等 40 ms 让 finally 收尾）后删除 `<path>` 与 `.stop`。另外每次 `hifi_live_start` 开始前 `clear_stale_live_files()` 清空 `hifi-live/` 旧文件兜底（服务单例且此刻无 live，安全）。真机停止后 `ls -la hifi-live` 应为空。

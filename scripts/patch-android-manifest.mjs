@@ -43,6 +43,16 @@ const androidSources = [
     target: resolve(androidRoot, "java/dev/sidekick/app/RemoteMicService.kt"),
   },
   {
+    name: "HiFiMicService.kt",
+    source: resolve(repoRoot, "app/src-tauri/mobile/android/HiFiMicService.kt"),
+    target: resolve(androidRoot, "java/dev/sidekick/app/HiFiMicService.kt"),
+  },
+  {
+    name: "HiFiAudioPlugin.kt",
+    source: resolve(repoRoot, "app/src-tauri/mobile/android/HiFiAudioPlugin.kt"),
+    target: resolve(androidRoot, "java/dev/sidekick/app/HiFiAudioPlugin.kt"),
+  },
+  {
     name: "AlwaysOnStorage.kt",
     source: resolve(repoRoot, "app/src-tauri/mobile/android/AlwaysOnStorage.kt"),
     target: resolve(androidRoot, "java/dev/sidekick/app/AlwaysOnStorage.kt"),
@@ -158,11 +168,27 @@ if (!text.includes('android:name=".AlwaysOnRecorderService"')) {
   }
 }
 
+// 高保真原声实时麦克风（D169）：microphone 前台服务，停止与任务分离。
+const hiFiMicService = `
+        <service
+            android:name=".HiFiMicService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />`;
+if (!text.includes('android:name=".HiFiMicService"')) {
+  if (text.includes("</application>")) {
+    text = text.replace(/(\n\s*<\/application>)/, `${hiFiMicService}$1`);
+    changed = true;
+  } else {
+    console.warn("AndroidManifest 缺少 </application>，跳过 HiFiMicService 注入。");
+  }
+}
+
 if (changed) {
   writeFileSync(manifestPath, text);
-  console.log("已写入 Android 权限 / 竖屏方向 / RemoteMicService。");
+  console.log("已写入 Android 权限 / 竖屏方向 / 录音前台服务。");
 } else {
-  console.log("Android 权限、竖屏方向与 RemoteMicService 已存在。");
+  console.log("Android 权限、竖屏方向与录音前台服务已存在。");
 }
 
 const LOCAL_NETWORK_MARKER = "// sidekick:local-network";

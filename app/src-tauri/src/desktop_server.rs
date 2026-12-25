@@ -15,7 +15,7 @@ use axum::routing::get;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::io::ReaderStream;
@@ -32,6 +32,8 @@ use crate::mic_router::MicRouter;
 use crate::mic_session::MicSessionHub;
 use crate::pairing::PairingStore;
 use crate::token_usage::TokenUsageStore;
+use crate::diary_export::DiaryExportHub;
+use crate::hifi_mic::HiFiHub;
 
 static MOBILE_PAGE: &str = include_str!("../mobile/index.html");
 // 编译期嵌入的 Android 安装包（由 build.rs 生成；没打过安卓包时为 None）。
@@ -72,6 +74,10 @@ struct AppState {
     router: Arc<MicRouter>,
     /// 扫码配对 + 长期 token 鉴权（本机回环客户端直通）。
     pairing: Arc<PairingStore>,
+    /// 桌面日记导出：连续记录按天向手机拉取（D168）。
+    export_hub: Arc<DiaryExportHub>,
+    /// 手机高保真实时麦克风 → 虚拟声卡（D169）。
+    hifi: Arc<HiFiHub>,
 }
 
 #[derive(Serialize)]
@@ -510,6 +516,14 @@ async fn serve_authenticated(socket: WebSocket, state: AppState, client_id: u64)
                             handle_memo_text(&recv_state, client_id, &text);
                             continue;
                         }
+                        if kind.starts_with("diary.export.") {
+                            recv_state.export_hub.handle_text(client_id, &text);
+                            continue;
+                        }
+                        if kind.starts_with("hifi.") {
+                            recv_state.hifi.handle_text(client_id, &text);
+                            continue;
+                        }
                         if kind.starts_with("word.") {
                             handle_word_text(&recv_state, client_id, &text);
                             continue;
@@ -559,7 +573,13 @@ async fn serve_authenticated(socket: WebSocket, state: AppState, client_id: u64)
                     let _ = recv_state.tx.send(text);
                 }
                 Message::Binary(data) => {
-                    if data.starts_with(crate::memo_protocol::MAGIC) {
+                    if data.starts_with(crate::hifi_protocol::MAGIC) {
+                        if let Ok(frame) = crate::hifi_protocol::parse_frame(&data) {
+                            recv_state
+                                .hifi
+                                .push_frame(&frame.session_string(), frame.sequence, frame.payload);
+                        }
+                    } else if data.starts_with(crate::memo_protocol::MAGIC) {
                         handle_memo_frame(&recv_state, client_id, &data);
                     } else {
                         recv_state.mic_hub.push_remote_frame(client_id, &data);
@@ -580,6 +600,7 @@ async fn serve_authenticated(socket: WebSocket, state: AppState, client_id: u64)
     // 手机断连后从路由器注销并同步前端设备快照。
     state.router.on_phone_disconnect(client_id);
     state.memo.disconnect(client_id);
+    state.hifi.on_disconnect(client_id);
     if let Ok(mut senders) = state.senders.lock() {
         senders.remove(&client_id);
     }
@@ -1244,7 +1265,10 @@ pub async fn start(
     let senders: Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<String>>>> =
         Arc::new(Mutex::new(HashMap::new()));
     remote.attach_senders(senders.clone());
-    let _ = &app;
+    let export_hub = Arc::new(DiaryExportHub::new(senders.clone()));
+    app.manage(export_hub.clone());
+    let hifi = Arc::new(HiFiHub::new(app.clone(), senders.clone()));
+    app.manage(hifi.clone());
     let state = AppState {
         tx: hook.sender(),
         clients: Arc::new(AtomicUsize::new(0)),
@@ -1263,6 +1287,8 @@ pub async fn start(
         senders,
         router,
         pairing,
+        export_hub,
+        hifi,
     };
     // 英语角的本地/对端变更要广播给其他已连接客户端。
     state.word.set_broadcaster(state.tx.clone());

@@ -188,12 +188,31 @@ pub fn start_device_watcher(tx: mpsc::UnboundedSender<()>) {
 }
 
 pub type LocalCapture = platform::LocalCapture;
+pub type AudioOutput = platform::AudioOutput;
 
 pub fn start_capture(
     device_uid: &str,
     frame_tx: mpsc::UnboundedSender<Vec<u8>>,
 ) -> Result<LocalCapture, &'static str> {
     platform::start_capture(device_uid, frame_tx)
+}
+
+/// 选择电脑上的虚拟输出设备（优先 BlackHole 2ch，其次第一个虚拟设备）。
+pub fn pick_virtual_output() -> Option<LocalMicDevice> {
+    let virtuals: Vec<LocalMicDevice> = list_input_devices()
+        .into_iter()
+        .filter(|device| device.kind == LocalDeviceKind::Virtual)
+        .collect();
+    virtuals
+        .iter()
+        .find(|device| device.name.to_ascii_lowercase().contains("blackhole"))
+        .cloned()
+        .or_else(|| virtuals.into_iter().next())
+}
+
+/// 启动 48 kHz 立体声 PCM16 输出（单声道样本由 `AudioOutput::push_mono` 复制到左右声道）。
+pub fn start_output(device_uid: &str) -> Result<AudioOutput, &'static str> {
+    platform::start_output(device_uid)
 }
 
 #[cfg(target_os = "macos")]
@@ -217,17 +236,30 @@ mod stub {
     ) -> Result<LocalCapture, &'static str> {
         Err("desktop_capture_unsupported")
     }
+
+    pub struct AudioOutput;
+
+    impl AudioOutput {
+        pub fn push_mono(&self, _pcm: &[u8]) {}
+        pub fn stop(self) {}
+    }
+
+    pub fn start_output(_device_uid: &str) -> Result<AudioOutput, &'static str> {
+        Err("audio_output_unsupported")
+    }
 }
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use std::collections::HashMap;
+    use std::collections::{HashMap, VecDeque};
     use std::ffi::{CStr, c_char, c_void};
     use std::mem::size_of;
     use std::process::Command;
     use std::ptr;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::{Mutex, Once, OnceLock};
+    use std::sync::mpsc as std_mpsc;
+    use std::sync::{Arc, Mutex, Once, OnceLock};
+    use std::thread::{self, JoinHandle};
 
     use block2::RcBlock;
     use objc2::msg_send;
@@ -329,6 +361,12 @@ mod macos {
         in_packet_descs: *const c_void,
     );
 
+    type AudioQueueOutputCallback = unsafe extern "C" fn(
+        in_user_data: *mut c_void,
+        in_aq: AudioQueueRef,
+        in_buffer: AudioQueueBufferRef,
+    );
+
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         fn CFRelease(cf: *const c_void);
@@ -386,6 +424,15 @@ mod macos {
         fn AudioQueueNewInput(
             in_format: *const AudioStreamBasicDescription,
             in_callback_proc: AudioQueueInputCallback,
+            in_user_data: *mut c_void,
+            in_callback_run_loop: *const c_void,
+            in_callback_run_loop_mode: *const c_void,
+            in_flags: u32,
+            out_aq: *mut AudioQueueRef,
+        ) -> OSStatus;
+        fn AudioQueueNewOutput(
+            in_format: *const AudioStreamBasicDescription,
+            in_callback_proc: AudioQueueOutputCallback,
             in_user_data: *mut c_void,
             in_callback_run_loop: *const c_void,
             in_callback_run_loop_mode: *const c_void,
@@ -977,6 +1024,274 @@ mod macos {
             ctx_ptr: ctx_ptr as usize,
             stopped: false,
         })
+    }
+
+    const OUTPUT_SAMPLE_RATE: f64 = 48_000.0;
+    const OUTPUT_BUFFER_FRAMES: usize = 1_920; // 40 ms
+    const OUTPUT_BUFFER_BYTES: u32 = (OUTPUT_BUFFER_FRAMES * 4) as u32;
+    const OUTPUT_BUFFER_COUNT: usize = 3;
+
+    struct OutputCtx {
+        stop: Arc<AtomicBool>,
+        pending: Mutex<VecDeque<u8>>,
+    }
+
+    unsafe extern "C" fn output_callback(
+        in_user_data: *mut c_void,
+        in_aq: AudioQueueRef,
+        in_buffer: AudioQueueBufferRef,
+    ) {
+        if in_user_data.is_null() || in_buffer.is_null() {
+            return;
+        }
+        unsafe {
+            let ctx = &*(in_user_data as *const OutputCtx);
+            if ctx.stop.load(Ordering::Acquire) {
+                return;
+            }
+            let buf = &mut *in_buffer;
+            if buf.m_audio_data.is_null() || buf.m_audio_data_bytes_capacity == 0 {
+                return;
+            }
+            let cap = buf.m_audio_data_bytes_capacity as usize;
+            let dst = std::slice::from_raw_parts_mut(buf.m_audio_data.cast::<u8>(), cap);
+            let copied = match ctx.pending.lock() {
+                Ok(mut pending) => {
+                    let count = cap.min(pending.len());
+                    for slot in dst.iter_mut().take(count) {
+                        *slot = pending.pop_front().unwrap_or(0);
+                    }
+                    count
+                }
+                Err(_) => 0,
+            };
+            if copied < cap {
+                dst[copied..].fill(0);
+            }
+            buf.m_audio_data_byte_size = cap as u32;
+            let _ = AudioQueueEnqueueBuffer(in_aq, in_buffer, 0, ptr::null());
+        }
+    }
+
+    /// 48 kHz 单声道 → 立体声 PCM16 输出到指定 CoreAudio 设备。
+    /// 手机来的样本由 `push_mono` 入队；队列不足时输出静音，保持虚拟麦持续在线。
+    pub struct AudioOutput {
+        tx: Option<std_mpsc::Sender<Vec<u8>>>,
+        stop: Arc<AtomicBool>,
+        join: Option<JoinHandle<()>>,
+    }
+
+    impl AudioOutput {
+        pub fn push_mono(&self, pcm: &[u8]) {
+            let Some(tx) = &self.tx else {
+                return;
+            };
+            let samples = pcm.len() / 2;
+            if samples == 0 {
+                return;
+            }
+            let mut stereo = Vec::with_capacity(samples * 4);
+            for chunk in pcm.chunks_exact(2) {
+                stereo.extend_from_slice(chunk);
+                stereo.extend_from_slice(chunk);
+            }
+            let _ = tx.send(stereo);
+        }
+
+        pub fn stop(self) {
+            drop(self);
+        }
+    }
+
+    impl Drop for AudioOutput {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            self.tx.take();
+            if let Some(join) = self.join.take() {
+                let _ = join.join();
+            }
+        }
+    }
+
+    fn output_thread(
+        device_uid: &str,
+        rx: std_mpsc::Receiver<Vec<u8>>,
+        stop: Arc<AtomicBool>,
+        ready: std_mpsc::Sender<Result<(), &'static str>>,
+    ) {
+        let asbd = AudioStreamBasicDescription {
+            m_sample_rate: OUTPUT_SAMPLE_RATE,
+            m_format_id: K_AUDIO_FORMAT_LINEAR_PCM,
+            m_format_flags: K_AUDIO_FORMAT_FLAG_IS_SIGNED_INTEGER | K_AUDIO_FORMAT_FLAG_IS_PACKED,
+            m_bytes_per_packet: 4,
+            m_frames_per_packet: 1,
+            m_bytes_per_frame: 4,
+            m_channels_per_frame: 2,
+            m_bits_per_channel: 16,
+            m_reserved: 0,
+        };
+        let ctx_ptr = Box::into_raw(Box::new(OutputCtx {
+            stop: stop.clone(),
+            pending: Mutex::new(VecDeque::new()),
+        }));
+        let mut queue: AudioQueueRef = ptr::null_mut();
+        let status = unsafe {
+            AudioQueueNewOutput(
+                &asbd,
+                output_callback,
+                ctx_ptr.cast::<c_void>(),
+                ptr::null(),
+                ptr::null(),
+                0,
+                &mut queue,
+            )
+        };
+        if status != 0 || queue.is_null() {
+            eprintln!("[hifi-output] AudioQueueNewOutput failed: {status}");
+            unsafe { drop(Box::from_raw(ctx_ptr)) };
+            let _ = ready.send(Err("audio_output_open_failed"));
+            return;
+        }
+        if !device_uid.is_empty() {
+            let cf_uid = unsafe {
+                CFStringCreateWithBytes(
+                    ptr::null(),
+                    device_uid.as_ptr(),
+                    device_uid.len() as CFIndex,
+                    K_CF_STRING_ENCODING_UTF8,
+                    0,
+                )
+            };
+            if cf_uid.is_null() {
+                unsafe {
+                    let _ = AudioQueueDispose(queue, 1);
+                    drop(Box::from_raw(ctx_ptr));
+                }
+                let _ = ready.send(Err("audio_output_device_failed"));
+                return;
+            }
+            let set_status = unsafe {
+                AudioQueueSetProperty(
+                    queue,
+                    K_AUDIO_QUEUE_PROPERTY_CURRENT_DEVICE,
+                    (&cf_uid as *const CFStringRef).cast::<c_void>(),
+                    size_of::<CFStringRef>() as u32,
+                )
+            };
+            unsafe { CFRelease(cf_uid) };
+            if set_status != 0 {
+                eprintln!("[hifi-output] bind device failed status={set_status} uid={device_uid}");
+                unsafe {
+                    let _ = AudioQueueDispose(queue, 1);
+                    drop(Box::from_raw(ctx_ptr));
+                }
+                let _ = ready.send(Err("audio_output_device_failed"));
+                return;
+            }
+        }
+        for _ in 0..OUTPUT_BUFFER_COUNT {
+            let mut buffer: AudioQueueBufferRef = ptr::null_mut();
+            let alloc_status =
+                unsafe { AudioQueueAllocateBuffer(queue, OUTPUT_BUFFER_BYTES, &mut buffer) };
+            if alloc_status != 0 || buffer.is_null() {
+                eprintln!("[hifi-output] AudioQueueAllocateBuffer failed: {alloc_status}");
+                unsafe {
+                    let _ = AudioQueueDispose(queue, 1);
+                    drop(Box::from_raw(ctx_ptr));
+                }
+                let _ = ready.send(Err("audio_output_buffer_failed"));
+                return;
+            }
+            unsafe {
+                let buf = &mut *buffer;
+                if !buf.m_audio_data.is_null() {
+                    std::slice::from_raw_parts_mut(
+                        buf.m_audio_data.cast::<u8>(),
+                        OUTPUT_BUFFER_BYTES as usize,
+                    )
+                    .fill(0);
+                }
+                buf.m_audio_data_byte_size = OUTPUT_BUFFER_BYTES;
+                let _ = AudioQueueEnqueueBuffer(queue, buffer, 0, ptr::null());
+            }
+        }
+        let start_status = unsafe { AudioQueueStart(queue, ptr::null()) };
+        if start_status != 0 {
+            eprintln!("[hifi-output] AudioQueueStart failed: {start_status}");
+            stop.store(true, Ordering::Release);
+            unsafe {
+                let _ = AudioQueueStop(queue, 1);
+                let _ = AudioQueueDispose(queue, 1);
+                drop(Box::from_raw(ctx_ptr));
+            }
+            let _ = ready.send(Err("audio_output_start_failed"));
+            return;
+        }
+        if ready.send(Ok(())).is_err() {
+            stop.store(true, Ordering::Release);
+        }
+
+        let ctx = unsafe { &*ctx_ptr };
+        const MAX_PENDING_BYTES: usize = 48_000 * 4 * 6 / 10; // 600 ms 上限，防网络抖动累积成延迟
+        let append = |chunk: Vec<u8>| {
+            if let Ok(mut pending) = ctx.pending.lock() {
+                pending.extend(chunk);
+                while pending.len() > MAX_PENDING_BYTES {
+                    let drop_count = (pending.len() - MAX_PENDING_BYTES + 3) & !3;
+                    for _ in 0..drop_count {
+                        let _ = pending.pop_front();
+                    }
+                }
+            }
+        };
+        loop {
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
+            match rx.recv_timeout(std::time::Duration::from_millis(15)) {
+                Ok(chunk) => {
+                    append(chunk);
+                    while let Ok(more) = rx.try_recv() {
+                        append(more);
+                    }
+                }
+                Err(std_mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std_mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        stop.store(true, Ordering::Release);
+        unsafe {
+            let _ = AudioQueueStop(queue, 1);
+            let _ = AudioQueueDispose(queue, 1);
+            drop(Box::from_raw(ctx_ptr));
+        }
+    }
+
+    pub fn start_output(device_uid: &str) -> Result<AudioOutput, &'static str> {
+        let (tx, rx) = std_mpsc::channel::<Vec<u8>>();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (ready_tx, ready_rx) = std_mpsc::channel::<Result<(), &'static str>>();
+        let device = device_uid.to_string();
+        let stop_thread = stop.clone();
+        let join = thread::Builder::new()
+            .name("sidekick-hifi-output".into())
+            .spawn(move || {
+                output_thread(&device, rx, stop_thread, ready_tx);
+            })
+            .map_err(|_| "audio_output_thread_failed")?;
+        match ready_rx.recv_timeout(std::time::Duration::from_millis(2500)) {
+            Ok(Ok(())) => Ok(AudioOutput { tx: Some(tx), stop, join: Some(join) }),
+            Ok(Err(error)) => {
+                let _ = join.join();
+                Err(error)
+            }
+            Err(_) => {
+                stop.store(true, Ordering::Release);
+                drop(tx);
+                let _ = join.join();
+                Err("audio_output_timeout")
+            }
+        }
     }
 }
 

@@ -8,7 +8,15 @@ import {
   type AlwaysOnPermissionResult,
   isAlwaysOnEvent,
 } from "@/protocol/always-on";
+import type { DiaryExportFile, DiaryExportReport } from "@/protocol/diary";
 import { type DiscoveredServer, isDiscoveredServer } from "@/protocol/discovery";
+import type {
+  DesktopHifiLiveStatus,
+  HifiLiveStatus,
+  HifiPrepareResult,
+  HifiRecordStart,
+  HifiRecordStatus,
+} from "@/protocol/hifi";
 import {
   type AppendResult,
   isMemoEvent,
@@ -396,6 +404,16 @@ const COMMANDS = {
   memoSyncNow: "memo_sync_now",
   memoSyncPending: "memo_sync_pending",
   memoPairCodeCreate: "memo_pair_code_create",
+  diaryExportDay: "diary_export_day",
+  diaryExportMemo: "diary_export_memo",
+  diaryExportOpenFolder: "diary_export_open_folder",
+  hifiPrepare: "hifi_prepare",
+  hifiRecordStart: "hifi_record_start",
+  hifiRecordStop: "hifi_record_stop",
+  hifiRecordStatus: "hifi_record_status",
+  hifiLiveStart: "hifi_live_start",
+  hifiLiveStop: "hifi_live_stop",
+  hifiLiveStatus: "hifi_live_status",
   todayDiaryGet: "today_diary_get",
   todayDiarySave: "today_diary_save",
   todayDiaryWeek: "today_diary_week",
@@ -446,6 +464,7 @@ const EVENTS = {
   micRoutingChanged: "mic-routing-changed",
   micHud: "mic-hud",
   alwaysOn: "always-on",
+  hifiLiveChanged: "hifi-live-changed",
 } as const;
 
 type Listener<T> = (payload: T) => void;
@@ -518,6 +537,7 @@ const hotkeyTestedChannel = createEventChannel(EVENTS.hotkeyTested);
 const micRoutingChangedChannel = createEventChannel(EVENTS.micRoutingChanged);
 const micHudChannel = createEventChannel(EVENTS.micHud);
 const alwaysOnChannel = createEventChannel(EVENTS.alwaysOn);
+const hifiLiveChangedChannel = createEventChannel(EVENTS.hifiLiveChanged);
 
 export async function getAppRole(): Promise<AppRole> {
   const role = await invoke<string>(COMMANDS.appRole);
@@ -976,6 +996,71 @@ export type MemoPairCode = { code: string; expiresAt: number };
 /** 桌面生成一次性配对码（2 分钟、错 3 次作废），手机用它换 token + Key。 */
 export function memoPairCodeCreate(): Promise<MemoPairCode> {
   return invoke<MemoPairCode>(COMMANDS.memoPairCodeCreate);
+}
+
+/** 高保真原声（D169）：手机原生 48 kHz 录音与实时麦克风。 */
+export function hifiPrepare(): Promise<HifiPrepareResult> {
+  return invoke<HifiPrepareResult>(COMMANDS.hifiPrepare);
+}
+
+export function hifiRecordStart(): Promise<HifiRecordStart> {
+  return invoke<HifiRecordStart>(COMMANDS.hifiRecordStart);
+}
+
+export function hifiRecordStop(): Promise<MemoSummary> {
+  return invoke<MemoSummary>(COMMANDS.hifiRecordStop);
+}
+
+export function hifiRecordStatus(): Promise<HifiRecordStatus> {
+  return invoke<HifiRecordStatus>(COMMANDS.hifiRecordStatus);
+}
+
+/** 手机：开始/停止/查询给电脑当高保真麦克风。 */
+export function hifiPhoneLiveStart(): Promise<HifiLiveStatus> {
+  return invoke<HifiLiveStatus>(COMMANDS.hifiLiveStart);
+}
+
+export function hifiPhoneLiveStop(): Promise<HifiLiveStatus> {
+  return invoke<HifiLiveStatus>(COMMANDS.hifiLiveStop);
+}
+
+export function hifiPhoneLiveStatus(): Promise<HifiLiveStatus> {
+  return invoke<HifiLiveStatus>(COMMANDS.hifiLiveStatus);
+}
+
+/** 桌面：查询/停止正在接收的手机高保真麦克风。 */
+export function hifiDesktopLiveStatus(): Promise<DesktopHifiLiveStatus> {
+  return invoke<DesktopHifiLiveStatus>(COMMANDS.hifiLiveStatus);
+}
+
+export function hifiDesktopLiveStop(): Promise<DesktopHifiLiveStatus> {
+  return invoke<DesktopHifiLiveStatus>(COMMANDS.hifiLiveStop);
+}
+
+function isDesktopHifiLiveStatus(value: unknown): value is DesktopHifiLiveStatus {
+  if (typeof value !== "object" || value === null) return false;
+  const status = value as Record<string, unknown>;
+  return typeof status.active === "boolean" && typeof status.sampleRate === "number";
+}
+
+export function subscribeHifiLive(handler: (status: DesktopHifiLiveStatus) => void): Unsubscribe {
+  return hifiLiveChangedChannel((payload) => {
+    if (isDesktopHifiLiveStatus(payload)) handler(payload);
+  });
+}
+
+/** 桌面日记导出（D168）：按天导出说一段镜像 + 手机连续记录；手机不在线时仍返回说一段结果。 */
+export function diaryExportDay(day: string): Promise<DiaryExportReport> {
+  return invoke<DiaryExportReport>(COMMANDS.diaryExportDay, { day });
+}
+
+/** 单条说一段/原声：直接复制桌面镜像音频到当天导出目录。 */
+export function diaryExportMemo(id: string): Promise<DiaryExportFile> {
+  return invoke<DiaryExportFile>(COMMANDS.diaryExportMemo, { memoId: id });
+}
+
+export function diaryExportOpenFolder(day: string): Promise<void> {
+  return invoke<void>(COMMANDS.diaryExportOpenFolder, { day });
 }
 
 /** 连上电脑 / 打开备忘录页 / 条目完成后触发一次镜像同步；未配对时静默返回。 */

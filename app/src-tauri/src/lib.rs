@@ -33,6 +33,12 @@ mod desktop_audio;
 mod desktop_mic;
 #[cfg(desktop)]
 mod desktop_server;
+#[cfg(desktop)]
+mod diary_export;
+#[cfg(desktop)]
+mod hifi_mic;
+#[cfg(mobile)]
+mod diary_export_mobile;
 mod discovery;
 /// 关于页版本检查（双端）：查 GitHub 最新 Release + 打开下载链接。
 mod update_check;
@@ -72,6 +78,9 @@ mod remote_mic;
 mod menu;
 mod memo;
 mod memo_protocol;
+mod hifi_protocol;
+#[cfg(mobile)]
+mod hifi_audio;
 #[cfg(desktop)]
 mod today;
 mod word;
@@ -263,6 +272,50 @@ pub fn run() {
                 pairing,
             ));
 
+            // QA 自检（仅当显式设置环境变量时触发）：等手机重连后导出指定一天，
+            // 把报告写到 SIDEKICK_QA_EXPORT_REPORT（默认 /tmp/sidekick-export-report.json）。
+            // 与 SIDEKICK_HUD_PREVIEW 同一类无界面验收入口，正常使用不会触发。
+            if let Ok(qa_day) = std::env::var("SIDEKICK_QA_EXPORT_DAY") {
+                let qa_handle = handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let day = qa_day.trim().to_string();
+                    let mut waited = 0u32;
+                    let mut stable = 0u32;
+                    loop {
+                        let ready = qa_handle
+                            .try_state::<std::sync::Arc<diary_export::DiaryExportHub>>()
+                            .is_some_and(|hub| hub.has_clients());
+                        // 桌面 WebView 自身也可能占着本地 WS，因此要求持续有客户端约 6 秒，
+                        // 给手机重连留足时间；正常 UI 导出不走这个等待。
+                        stable = if ready { stable + 1 } else { 0 };
+                        if stable >= 24 || waited >= 120 {
+                            break;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                        waited += 1;
+                    }
+                    let result = match (
+                        qa_handle.try_state::<std::sync::Arc<diary_export::DiaryExportHub>>(),
+                        qa_handle.try_state::<std::sync::Arc<memo::desktop::MemoHub>>(),
+                    ) {
+                        (Some(hub), Some(memo)) => {
+                            diary_export::export_day_impl(memo.inner().clone(), hub.inner().clone(), day).await
+                        }
+                        _ => Err("导出模块未就绪".to_string()),
+                    };
+                    let payload = match result {
+                        Ok(report) => serde_json::to_value(report).unwrap_or_default(),
+                        Err(error) => serde_json::json!({ "error": error }),
+                    };
+                    let path = std::env::var("SIDEKICK_QA_EXPORT_REPORT")
+                        .unwrap_or_else(|_| "/tmp/sidekick-export-report.json".to_string());
+                    let _ = std::fs::write(
+                        path,
+                        serde_json::to_string_pretty(&payload).unwrap_or_default(),
+                    );
+                });
+            }
+
             // 菜单栏常驻（D88）：隐藏 Dock 图标，入口只在菜单栏。
             #[cfg(target_os = "macos")]
             let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -423,6 +476,11 @@ pub fn run() {
             memo::desktop::memo_list,
             memo::desktop::memo_get,
             memo::desktop::memo_pair_code_create,
+            diary_export::diary_export_day,
+            diary_export::diary_export_memo,
+            diary_export::diary_export_open_folder,
+            hifi_mic::hifi_live_status,
+            hifi_mic::hifi_live_stop,
             word::desktop::word_list,
             word::desktop::word_get,
             word::desktop::word_add,
@@ -505,6 +563,13 @@ pub fn run() {
             remote_mic::remote_mic_standby_stop,
             remote_mic::remote_mic_standby_status,
             remote_mic::remote_mic_set_foreground,
+            hifi_audio::hifi_prepare,
+            hifi_audio::hifi_record_start,
+            hifi_audio::hifi_record_stop,
+            hifi_audio::hifi_record_status,
+            hifi_audio::hifi_live_start,
+            hifi_audio::hifi_live_stop,
+            hifi_audio::hifi_live_status,
             always_on::always_on_prepare,
             always_on::always_on_start,
             always_on::always_on_pause,
@@ -559,6 +624,9 @@ pub fn run() {
 
     #[cfg(mobile)]
     let builder = builder.plugin(remote_mic::init());
+
+    #[cfg(mobile)]
+    let builder = builder.plugin(hifi_audio::init());
 
     #[cfg(target_os = "android")]
     let builder = builder.plugin(always_on::init());

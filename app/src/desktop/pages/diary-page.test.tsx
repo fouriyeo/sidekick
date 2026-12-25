@@ -10,6 +10,9 @@ const tauri = vi.hoisted(() => ({
   todayTodoAdd: vi.fn(),
   todayTodoToggle: vi.fn(),
   todayTodoRemove: vi.fn(),
+  diaryExportDay: vi.fn(),
+  diaryExportMemo: vi.fn(),
+  diaryExportOpenFolder: vi.fn(async () => undefined),
   subscribeMemoChanged: vi.fn(() => () => {}),
 }));
 
@@ -169,5 +172,94 @@ describe("桌面日记一级页（D167：一天 = 日记 + 待办 + 记录）", 
     await screen.findByText("今天很好");
     fireEvent.click(screen.getByRole("button", { name: "补一句" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("导出这一天：展示说一段与手机连续记录文件，并可打开文件夹", async () => {
+    tauri.diaryExportDay.mockResolvedValue({
+      day: TODAY,
+      dir: `/Users/me/.sidekick/exports/${TODAY}`,
+      files: [
+        {
+          kind: "voice",
+          id: "v1",
+          fileName: "205212_说一段_我那个_v1.wav",
+          path: "/x/v1.wav",
+          bytes: 2048,
+          startedAt: Date.now(),
+        },
+        {
+          kind: "ambient",
+          id: "a1",
+          fileName: "095700_连续记录_a1.wav",
+          path: "/x/a1.wav",
+          bytes: 128_000,
+          startedAt: Date.now() - 86_400_000,
+        },
+      ],
+      phone: { status: "ok", count: 1, error: null },
+      warnings: [],
+    });
+    render(<DiaryPage />);
+    await screen.findByText("今天很好");
+    fireEvent.click(screen.getByRole("button", { name: "导出声音" }));
+    expect(await screen.findByText("已从手机拉取连续记录 1 段。")).toBeInTheDocument();
+    expect(screen.getByText("205212_说一段_我那个_v1.wav")).toBeInTheDocument();
+    expect(screen.getByText("095700_连续记录_a1.wav")).toBeInTheDocument();
+    expect(tauri.diaryExportDay).toHaveBeenCalledWith(TODAY);
+    fireEvent.click(screen.getByRole("button", { name: /在 Finder 中显示/ }));
+    expect(tauri.diaryExportOpenFolder).toHaveBeenCalledWith(TODAY);
+  });
+
+  it("手机未连接时仍保留说一段导出结果并提示连续记录未导出", async () => {
+    tauri.diaryExportDay.mockResolvedValue({
+      day: TODAY,
+      dir: `/Users/me/.sidekick/exports/${TODAY}`,
+      files: [
+        {
+          kind: "voice",
+          id: "v1",
+          fileName: "205212_说一段_我那个_v1.wav",
+          path: "/x/v1.wav",
+          bytes: 2048,
+          startedAt: Date.now(),
+        },
+      ],
+      phone: {
+        status: "notConnected",
+        count: 0,
+        error: "手机未连接，连续记录这次没导出。请让手机连上同一 Wi-Fi 并打开 Sidekick 后再试。",
+      },
+      warnings: [],
+    });
+    render(<DiaryPage />);
+    await screen.findByText("今天很好");
+    fireEvent.click(screen.getByRole("button", { name: "导出声音" }));
+    expect(await screen.findByText(/手机未连接，连续记录这次没导出/)).toBeInTheDocument();
+    expect(screen.getByText("205212_说一段_我那个_v1.wav")).toBeInTheDocument();
+  });
+
+  it("说一段详情里可单独导出音频", async () => {
+    const createdAt = Date.now();
+    memoState.state.items = [memo(createdAt, { id: "today-open", hasAudio: true })];
+    memoState.state.detail = {
+      ...memo(createdAt, { id: "today-open", hasAudio: true }),
+      summary: null,
+      todos: [],
+      transcript: "你好",
+      segments: [],
+      audioPath: "/x/today-open.wav",
+    } as never;
+    tauri.diaryExportMemo.mockResolvedValue({
+      kind: "voice",
+      id: "today-open",
+      fileName: "204500_说一段_今天的记录_today-op.wav",
+      path: "/x/导出.wav",
+      bytes: 2048,
+      startedAt: createdAt,
+    });
+    render(<DiaryPage />);
+    const button = await screen.findByRole("button", { name: /导出音频/ });
+    fireEvent.click(button);
+    expect(tauri.diaryExportMemo).toHaveBeenCalledWith("today-open");
   });
 });
